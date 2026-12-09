@@ -129,9 +129,9 @@ public class Article {
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
-        if (o == null || getClass() != o.getClass()) return false;
-        var article = (Article) o;
-        return author.equals(article.author) && contents.getTitle().equals(article.contents.getTitle());
+        // Patched for LAZY mappings: o may be a Hibernate proxy (different class, null fields); use getters.
+        if (!(o instanceof Article article)) return false;
+        return author.equals(article.getAuthor()) && contents.getTitle().equals(article.getContents().getTitle());
     }
 
     @Override

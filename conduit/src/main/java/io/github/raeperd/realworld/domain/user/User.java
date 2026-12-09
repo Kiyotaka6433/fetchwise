@@ -106,7 +106,8 @@ public class User {
     }
 
     Profile viewProfile(User user) {
-        return user.profile.withFollowing(followingUsers.contains(user));
+        // Patched for LAZY mappings: user may be a Hibernate proxy, whose fields stay null; use the getter.
+        return user.getProfile().withFollowing(followingUsers.contains(user));
     }
 
     public Profile getProfile() {

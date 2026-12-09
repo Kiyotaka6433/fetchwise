@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Restores the upstream app's fetch plan: every association the original code mapped EAGER.
+  The Java mappings in this module are LAZY (see README); load this file with
+  spring.jpa.mapping-resources=META-INF/orm-eager.xml to run the app as shipped.
+  Each attribute is restated in full because an XML attribute mapping replaces the annotation one.
+-->
+<entity-mappings xmlns="https://jakarta.ee/xml/ns/persistence/orm"
+                 xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                 xsi:schemaLocation="https://jakarta.ee/xml/ns/persistence/orm https://jakarta.ee/xml/ns/persistence/orm/orm_3_2.xsd"
+                 version="3.2">
+
+    <entity class="io.github.raeperd.realworld.domain.article.Article" access="FIELD">
+        <attributes>
+            <many-to-one name="author" fetch="EAGER" optional="false">
+                <join-column name="author_id" referenced-column-name="id" nullable="false"/>
+            </many-to-one>
+            <many-to-many name="userFavorited" fetch="EAGER">
+                <join-table name="article_favorites">
+                    <join-column name="article_id" referenced-column-name="id" nullable="false"/>
+                    <inverse-join-column name="user_id" referenced-column-name="id" nullable="false"/>
+                </join-table>
+                <cascade>
+                    <cascade-persist/>
+                </cascade>
+            </many-to-many>
+        </attributes>
+    </entity>
+
+    <entity class="io.github.raeperd.realworld.domain.article.comment.Comment" access="FIELD">
+        <attributes>
+            <many-to-one name="article" fetch="EAGER" optional="false">
+                <join-column name="article_id" referenced-column-name="id" nullable="false"/>
+            </many-to-one>
+            <many-to-one name="author" fetch="EAGER" optional="false">
+                <join-column name="author_id" referenced-column-name="id" nullable="false"/>
+            </many-to-one>
+        </attributes>
+    </entity>
+
+    <embeddable class="io.github.raeperd.realworld.domain.article.ArticleContents" access="FIELD">
+        <attributes>
+            <many-to-many name="tags" fetch="EAGER">
+                <join-table name="articles_tags">
+                    <join-column name="article_id" referenced-column-name="id" nullable="false"/>
+                    <inverse-join-column name="tag_id" referenced-column-name="id" nullable="false"/>
+                </join-table>
+                <cascade>
+                    <cascade-persist/>
+                </cascade>
+            </many-to-many>
+        </attributes>
+    </embeddable>
+</entity-mappings>
