@@ -114,6 +114,10 @@ final class SessionTracker {
                         }
                     }
                     Label label = pending.label(record.roots, state.prefetched);
+                    if (log.isTraceEnabled()) {
+                        log.trace("label {} {} at {} [{}]: {}", record.context.callSite(), pending.path.path(),
+                                record.context.endpoint(), record.roots.size(), label);
+                    }
                     if (label == Label.UNKNOWN) {
                         metrics.labelsSkipped.incrementAndGet();
                         continue;
@@ -150,22 +154,43 @@ final class SessionTracker {
      * A path left lazy. {@code owners} are the owners that were not loaded when the call returned.
      * When it is empty the owners weren't reachable yet (the parent path was lazy), so the label is
      * decided from whatever is reachable at session end.
+     *
+     * <p>"Used" means the app walked the path for at least half of the owners. The decision rule
+     * values a used path at about one lazy load per owner, and a path touched for one owner out of
+     * twenty cost one lazy load, not twenty. That case also comes up through a different route: the
+     * signed-in user's own favourites are loaded by the app, and the same user is one of an
+     * article's twenty favoriters, which would otherwise label the article's
+     * {@code userFavorited.articleFavorited} as used.
      */
     record Pending(AssociationPath path, List<Object> owners) {
         Label label(List<?> roots, Set<Object> prefetched) {
             List<?> candidates = owners.isEmpty() ? path.owners(roots) : owners;
-            boolean onlyOurs = false;
+            int total = 0;
+            int used = 0;
+            int ours = 0;
             for (Object owner : candidates) {
                 Object value = path.read(owner);
-                if (value == null || value == AssociationPath.UNREACHABLE || !Hibernate.isInitialized(value)) {
+                if (value == null) {
+                    continue; // a null to-one: nothing to load either way
+                }
+                total++;
+                if (value == AssociationPath.UNREACHABLE || !Hibernate.isInitialized(value)) {
                     continue;
                 }
-                if (!prefetched.contains(value)) {
-                    return Label.USED;
+                if (prefetched.contains(value)) {
+                    ours++;
+                } else {
+                    used++;
                 }
-                onlyOurs = true;
             }
-            return onlyOurs ? Label.UNKNOWN : Label.UNUSED;
+            if (total == 0) {
+                return Label.UNUSED;
+            }
+            if (2 * used >= total) {
+                return Label.USED;
+            }
+            // Our own prefetches account for enough of the loaded values that we can't tell.
+            return ours > 0 && 2 * (used + ours) >= total ? Label.UNKNOWN : Label.UNUSED;
         }
     }
 }

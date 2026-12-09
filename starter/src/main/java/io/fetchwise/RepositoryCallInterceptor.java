@@ -142,6 +142,10 @@ public final class RepositoryCallInterceptor implements MethodInterceptor {
                         continue;
                     }
                 }
+                if (log.isTraceEnabled()) {
+                    log.trace("candidate {}.{} at {} [{}] owners={} pending={} lazyParent={}", rootName, path,
+                            context.callSite(), context.endpoint(), owners.size(), pending.size(), lazyParent != null);
+                }
                 if (!explore && !pending.isEmpty() && decide(context, rootName, path, pending.size())) {
                     long t = System.nanoTime();
                     int statements = prefetcher.prefetch(em, path, roots);

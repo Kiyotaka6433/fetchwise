@@ -132,6 +132,12 @@ public final class Fixture {
                     .sum();
         }
 
+        /** Every author is loaded, but only the first one's books are read. */
+        @Transactional(readOnly = true)
+        public int firstAuthorBookCount() {
+            return load().getFirst().getBooks().size();
+        }
+
         @Transactional(readOnly = true)
         public int publisherNames() {
             return load().stream().mapToInt(a -> a.getPublisher().getName().length()).sum();

@@ -52,6 +52,15 @@ class CountingModeTest {
     }
 
     @Test
+    void aPathReadForOneOwnerOutOfTenIsNotUsed() {
+        // Lazily this costs one extra query; prefetching for all ten owners would not be cheaper.
+        for (int i = 0; i < 30; i++) {
+            assertThat(queries.count(library::firstAuthorBookCount)).isEqualTo(2);
+        }
+        assertThat(metrics.snapshot().prefetchedPaths()).isZero();
+    }
+
+    @Test
     void toOneAssociationsArePrefetchedToo() {
         for (int i = 0; i < 10; i++) {
             assertThat(queries.count(library::publisherNames)).isEqualTo(1 + 10);
