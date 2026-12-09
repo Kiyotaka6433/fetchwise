@@ -45,6 +45,8 @@ repository call ──► interceptor ──► real query ──► roots (enti
 6. **Labels.** Once a path is prefetched, there is no way to tell whether the code would have used it. So labels come only from paths that were *not* prefetched in that call: at session end, the path is "used" if it became loaded after the call returned. A fraction ε of calls (default 5 %) skip prefetching entirely, so prefetched paths keep getting fresh labels. Labels are applied when the Hibernate `Session` ends, not at transaction commit, because with open-in-view on, the view layer is where lazy loads happen.
 
    "Loaded" does not say *who* loaded it. fetchwise's own prefetches initialize collections that other paths also reach. A user loaded as an article's favoriter may also be another article's author, so prefetching `userFavorited.followingUsers` made `author.followingUsers` look used, which got that prefetched in turn. Every collection and proxy a prefetch initialized is therefore kept in a per-session identity set. A label whose only evidence is one of those is skipped (`labelsSkipped` in the metrics) rather than counted as used.
+
+   "Used" also means *most* owners, not any owner: the path counts as used when it was loaded for at least half of the owners it had. The decision rule values a used path at about one lazy load per owner, and a path touched for one owner out of twenty cost one load. The first version labelled on any owner, and Conduit showed why that is wrong. On `POST /articles/{slug}/favorite` the signed-in user's own favourites are loaded by the app, and that user is also one of the article's favoriters. So `Article.userFavorited.articleFavorited` looked used and got chain-prefetched for every favoriter. Filling those `HashSet<Article>`s then called `Article.hashCode()`, which reads the lazy `author`, and fired one select per article. The request cost more than with no prefetch at all.
 7. **Predictors** (selected with `fetchwise.mode`):
    - `OBSERVE`: label only, never prefetch.
    - `STATIC`: always prefetch a configured list of paths (the hand-written plan baseline).
@@ -85,6 +87,7 @@ repository call ──► interceptor ──► real query ──► roots (enti
 
 - Single-column ids only. Collections of embeddables and `@ElementCollection` aren't prefetched.
 - The waste estimate is in queries, not bytes or rows.
-- Labels are about objects, not access paths. If the app reaches the same comment collection through a different call in the same request, the label for this call still says "used". The confidence bound keeps rare cases like this from causing prefetches, but it can't tell them apart.
+- Labels are about objects, not access paths. If the app reaches the same comment collection through a different call in the same request, the label for this call still says "used". Requiring most owners and the confidence bound keep rare cases like this from causing prefetches, but neither can tell them apart.
+- A prefetch's cost is estimated as its own queries. Anything the loaded objects do while they are being put into collections is not counted: an entity whose `hashCode` reads a lazy association triggers that load when it goes into a `HashSet`. The benchmark's statement counts include these loads. The internal "prefetch statements" metric does not.
 - The chain fan-out `m` is a mean per call site. A call site whose fan-out varies widely gets one average decision.
 - Results on one real app are evidence, not proof. A second app is the first follow-up.
