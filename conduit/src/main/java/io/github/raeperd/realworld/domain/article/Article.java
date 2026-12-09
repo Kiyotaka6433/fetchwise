@@ -15,7 +15,7 @@ import java.util.Set;
 
 import static jakarta.persistence.CascadeType.PERSIST;
 import static jakarta.persistence.CascadeType.REMOVE;
-import static jakarta.persistence.FetchType.EAGER;
+import static jakarta.persistence.FetchType.LAZY;
 import static jakarta.persistence.GenerationType.IDENTITY;
 
 @Table(name = "articles")
@@ -28,7 +28,7 @@ public class Article {
     private Long id;
 
     @JoinColumn(name = "author_id", referencedColumnName = "id", nullable = false)
-    @ManyToOne(fetch = EAGER)
+    @ManyToOne(fetch = LAZY)
     private User author;
 
     @Embedded
@@ -45,7 +45,7 @@ public class Article {
     @JoinTable(name = "article_favorites",
             joinColumns = @JoinColumn(name = "article_id", referencedColumnName = "id", nullable = false),
             inverseJoinColumns = @JoinColumn(name = "user_id", referencedColumnName = "id", nullable = false))
-    @ManyToMany(fetch = EAGER, cascade = PERSIST)
+    @ManyToMany(fetch = LAZY, cascade = PERSIST)
     private Set<User> userFavorited = new HashSet<>();
 
     @OneToMany(mappedBy = "article", cascade = {PERSIST, REMOVE})

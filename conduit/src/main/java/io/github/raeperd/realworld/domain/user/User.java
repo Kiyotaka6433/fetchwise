@@ -160,9 +160,10 @@ public class User {
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
-        if (o == null || getClass() != o.getClass()) return false;
-        final var user = (User) o;
-        return email.equals(user.email);
+        // Patched for LAZY mappings: the other side may be a Hibernate proxy, whose class differs and whose
+        // fields are never populated, so compare by type and read through the getter.
+        if (!(o instanceof User user)) return false;
+        return email.equals(user.getEmail());
     }
 
     @Override

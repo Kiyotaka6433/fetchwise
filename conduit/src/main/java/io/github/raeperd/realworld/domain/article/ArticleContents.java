@@ -7,7 +7,7 @@ import java.util.HashSet;
 import java.util.Set;
 
 import static jakarta.persistence.CascadeType.PERSIST;
-import static jakarta.persistence.FetchType.EAGER;
+import static jakarta.persistence.FetchType.LAZY;
 
 @Embeddable
 public class ArticleContents {
@@ -24,7 +24,7 @@ public class ArticleContents {
     @JoinTable(name = "articles_tags",
             joinColumns = @JoinColumn(name = "article_id", referencedColumnName = "id", nullable = false),
             inverseJoinColumns = @JoinColumn(name = "tag_id", referencedColumnName = "id", nullable = false))
-    @ManyToMany(fetch = EAGER, cascade = PERSIST)
+    @ManyToMany(fetch = LAZY, cascade = PERSIST)
     private Set<Tag> tags = new HashSet<>();
 
     public ArticleContents(String description, ArticleTitle title, String body, Set<Tag> tags) {

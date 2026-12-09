@@ -10,7 +10,7 @@ import jakarta.persistence.*;
 import java.time.Instant;
 import java.util.Objects;
 
-import static jakarta.persistence.FetchType.EAGER;
+import static jakarta.persistence.FetchType.LAZY;
 import static jakarta.persistence.GenerationType.IDENTITY;
 
 @Table(name = "comments")
@@ -23,11 +23,11 @@ public class Comment {
     private Long id;
 
     @JoinColumn(name = "article_id", referencedColumnName = "id", nullable = false)
-    @ManyToOne(fetch = EAGER)
+    @ManyToOne(fetch = LAZY)
     private Article article;
 
     @JoinColumn(name = "author_id", referencedColumnName = "id", nullable = false)
-    @ManyToOne(fetch = EAGER)
+    @ManyToOne(fetch = LAZY)
     private User author;
 
     @Column(name = "created_at")
