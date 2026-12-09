@@ -9,7 +9,11 @@ import jakarta.persistence.metamodel.Metamodel;
 import jakarta.persistence.metamodel.PluralAttribute;
 import jakarta.persistence.metamodel.SingularAttribute;
 import jakarta.persistence.metamodel.Type;
+import jakarta.persistence.ManyToMany;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.OneToOne;
 import java.lang.reflect.AccessibleObject;
+import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Member;
 import java.util.ArrayList;
 import java.util.List;
@@ -62,6 +66,26 @@ public final class EntityModel {
     }
 
     /**
+     * The {@code mappedBy} of a collection or one-to-one member, or null. A path that only walks back
+     * along it ({@code books.author} from {@code Author}) reaches entities that are already loaded, so
+     * it is never a real prefetch candidate and would always look "used".
+     */
+    private static String mappedBy(Member member) {
+        if (!(member instanceof AnnotatedElement element)) {
+            return null;
+        }
+        String value = null;
+        if (element.getAnnotation(OneToMany.class) instanceof OneToMany a) {
+            value = a.mappedBy();
+        } else if (element.getAnnotation(ManyToMany.class) instanceof ManyToMany a) {
+            value = a.mappedBy();
+        } else if (element.getAnnotation(OneToOne.class) instanceof OneToOne a) {
+            value = a.mappedBy();
+        }
+        return value == null || value.isEmpty() ? null : value;
+    }
+
+    /**
      * Walks one entity's attributes, descending through embeddables. {@code relative} and
      * {@code members} track the path from the owner entity, so {@code contents.tags} comes out with
      * owner {@code Article}.
@@ -86,6 +110,9 @@ public final class EntityModel {
             if (!attribute.isAssociation()) {
                 continue;
             }
+            if (parent != null && relative.isEmpty() && attribute.getName().equals(parent.mappedBy())) {
+                continue; // the back-reference to the parent's owner
+            }
             Class<?> target;
             boolean collection;
             if (attribute instanceof PluralAttribute<?, ?, ?> plural) {
@@ -99,7 +126,7 @@ public final class EntityModel {
                 collection = false;
             }
             AssociationPath path = new AssociationPath(prefix + rel, parent, owner.getName(), idAttribute,
-                    rel, chain, collection, target);
+                    rel, chain, collection, target, mappedBy(member));
             out.add(path);
             if (path.depth() < maxDepth) {
                 entity(target).ifPresent(t -> addPaths(t, path, path.path() + ".", out));

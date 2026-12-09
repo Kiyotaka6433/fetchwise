@@ -9,11 +9,14 @@ import io.fetchwise.model.AssociationPath;
 import io.fetchwise.model.EntityModel;
 import io.fetchwise.model.Prefetcher;
 import io.fetchwise.predict.DecisionRule;
+import io.fetchwise.predict.FanoutStats;
 import io.fetchwise.predict.Predictor;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
@@ -48,6 +51,7 @@ public final class RepositoryCallInterceptor implements MethodInterceptor {
     private final FetchwiseMetrics metrics;
     private final Set<String> staticPaths;
     private final Random seeded;
+    private final FanoutStats fanout = new FanoutStats();
 
     public RepositoryCallInterceptor(EntityManagerFactory emf, FetchwiseProperties properties, EntityModel model,
                                      Prefetcher prefetcher, Predictor predictor, DecisionRule rule,
@@ -60,7 +64,7 @@ public final class RepositoryCallInterceptor implements MethodInterceptor {
         this.rule = rule;
         this.resolver = resolver;
         this.metrics = metrics;
-        this.tracker = new SessionTracker(predictor, metrics);
+        this.tracker = new SessionTracker(predictor, metrics, fanout);
         this.staticPaths = Set.copyOf(properties.getStaticPaths());
         this.seeded = properties.getSeed() != 0 ? new Random(properties.getSeed()) : null;
     }
@@ -101,6 +105,7 @@ public final class RepositoryCallInterceptor implements MethodInterceptor {
             CallRecord record = new CallRecord(context, List.copyOf(roots));
 
             // Paths come parent-first, so a depth-2 decision sees what its parent's prefetch loaded.
+            Map<AssociationPath, Pending> leftLazy = new HashMap<>();
             for (AssociationPath path : paths) {
                 List<Object> owners = path.owners(roots);
                 List<Object> pending = new ArrayList<>();
@@ -109,8 +114,30 @@ public final class RepositoryCallInterceptor implements MethodInterceptor {
                         pending.add(owner);
                     }
                 }
+                if (path.depth() > 1 && path.parent().parent() == null && !owners.isEmpty()) {
+                    fanout.record(context, path.path(), owners.size());
+                }
                 if (pending.isEmpty() && !owners.isEmpty()) {
                     continue; // already loaded by the query or an EAGER mapping: nothing to decide
+                }
+                Pending lazyParent = path.parent() == null ? null : leftLazy.get(path.parent());
+                if (owners.isEmpty() && lazyParent != null && path.parent().parent() == null) {
+                    // The parent was left lazy, so this path has no owners yet. Prefetching the parent
+                    // and this path in one query can still pay off, valued with the fan-out seen before.
+                    if (!explore && decideChain(context, rootName, path, lazyParent.owners().size())) {
+                        long t = System.nanoTime();
+                        int statements = prefetcher.prefetchChain(em, path, roots);
+                        prefetchTime += System.nanoTime() - t;
+                        record.pending.removeIf(p -> p == lazyParent); // identity: entity equals may be unsafe
+                        leftLazy.remove(path.parent());
+                        if (log.isDebugEnabled()) {
+                            log.debug("prefetched {}.{} with its parent for {} roots at {} ({} statements)",
+                                    rootName, path, roots.size(), context.callSite(), statements);
+                        }
+                        metrics.prefetchedPaths.incrementAndGet();
+                        metrics.prefetchStatements.addAndGet(statements);
+                        continue;
+                    }
                 }
                 if (!explore && !pending.isEmpty() && decide(context, rootName, path, pending.size())) {
                     long t = System.nanoTime();
@@ -123,7 +150,11 @@ public final class RepositoryCallInterceptor implements MethodInterceptor {
                     metrics.prefetchedPaths.incrementAndGet();
                     metrics.prefetchStatements.addAndGet(statements);
                 } else if (properties.getMode() != Mode.STATIC) {
-                    record.pending.add(new Pending(path, pending));
+                    Pending left = new Pending(path, pending);
+                    record.pending.add(left);
+                    leftLazy.put(path, left);
+                } else if (!pending.isEmpty()) {
+                    leftLazy.put(path, new Pending(path, pending));
                 }
             }
             if (!record.pending.isEmpty()) {
@@ -146,6 +177,20 @@ public final class RepositoryCallInterceptor implements MethodInterceptor {
             case COUNTING, COUNTING_ENDPOINT, LEARNED -> predictor.observations(context, path.path())
                     >= properties.getMinObservations()
                     && rule.shouldPrefetch(predictor.probability(context, path.path()), owners);
+        };
+    }
+
+    private boolean decideChain(CallContext context, String rootName, AssociationPath path, int parentOwners) {
+        return switch (properties.getMode()) {
+            case OFF, OBSERVE -> false;
+            case STATIC -> staticPaths.contains(rootName + "." + path.path());
+            case COUNTING, COUNTING_ENDPOINT, LEARNED -> {
+                double childOwners = fanout.mean(context, path.path());
+                yield childOwners > 0
+                        && predictor.observations(context, path.path()) >= properties.getMinObservations()
+                        && rule.shouldPrefetchChain(predictor.probability(context, path.path()), parentOwners,
+                        childOwners, Prefetcher.chainStatements(path));
+            }
         };
     }
 

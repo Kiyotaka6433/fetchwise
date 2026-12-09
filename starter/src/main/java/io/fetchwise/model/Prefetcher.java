@@ -36,8 +36,48 @@ public final class Prefetcher {
         if (ids.isEmpty()) {
             return 0;
         }
-        String hql = "select distinct o from " + path.ownerEntityName() + " o left join fetch o."
-                + path.relativePath() + " where o." + path.ownerIdAttribute() + " in :ids";
+        return run(em, "select distinct o from " + path.ownerEntityName() + " o left join fetch o."
+                + path.relativePath() + " where o." + path.ownerIdAttribute() + " in :ids", ids);
+    }
+
+    /**
+     * Statements a chain prefetch runs per chunk: one join when the path is a to-one, two when it is a
+     * collection, because joining two collections multiplies rows and Hibernate refuses two bags.
+     */
+    public static int chainStatements(AssociationPath path) {
+        return path.isCollection() ? 2 : 1;
+    }
+
+    /**
+     * Prefetches a depth-2 {@code path} together with its lazy depth-1 parent, e.g.
+     * {@code comments.author}, so neither the parent nor the path lazy-loads.
+     */
+    public int prefetchChain(EntityManager em, AssociationPath path, List<?> roots) {
+        AssociationPath parent = path.parent();
+        if (parent == null || parent.parent() != null) {
+            throw new IllegalArgumentException("chain prefetch needs a depth-2 path: " + path);
+        }
+        Set<Object> ids = new LinkedHashSet<>();
+        for (Object root : roots) {
+            if (!parent.isLoadedOn(root)) {
+                Object id = util.getIdentifier(root);
+                if (id != null) {
+                    ids.add(id);
+                }
+            }
+        }
+        if (ids.isEmpty()) {
+            return 0;
+        }
+        if (path.isCollection()) {
+            return prefetch(em, parent, roots) + prefetch(em, path, roots);
+        }
+        return run(em, "select distinct o from " + parent.ownerEntityName() + " o left join fetch o."
+                + parent.relativePath() + " p left join fetch p." + path.relativePath()
+                + " where o." + parent.ownerIdAttribute() + " in :ids", ids);
+    }
+
+    private static int run(EntityManager em, String hql, Set<Object> ids) {
         List<Object> all = new ArrayList<>(ids);
         int statements = 0;
         for (int from = 0; from < all.size(); from += CHUNK) {

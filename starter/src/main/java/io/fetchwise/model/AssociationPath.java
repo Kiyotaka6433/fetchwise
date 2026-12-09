@@ -29,9 +29,12 @@ public final class AssociationPath {
     private final List<Member> members;
     private final boolean collection;
     private final Class<?> targetType;
+    private final String mappedBy;
 
     AssociationPath(String path, AssociationPath parent, String ownerEntityName, String ownerIdAttribute,
-                    String relativePath, List<Member> members, boolean collection, Class<?> targetType) {
+                    String relativePath, List<Member> members, boolean collection, Class<?> targetType,
+                    String mappedBy) {
+        this.mappedBy = mappedBy;
         this.path = path;
         this.parent = parent;
         this.depth = parent == null ? 1 : parent.depth + 1;
@@ -52,6 +55,8 @@ public final class AssociationPath {
     public String relativePath() { return relativePath; }
     public boolean isCollection() { return collection; }
     public Class<?> targetType() { return targetType; }
+    /** The attribute on the target that owns this association ({@code mappedBy}), or null. */
+    public String mappedBy() { return mappedBy; }
 
     /** Marker for "can't tell without loading something", e.g. an uninitialized proxy owner. */
     public static final Object UNREACHABLE = new Object();

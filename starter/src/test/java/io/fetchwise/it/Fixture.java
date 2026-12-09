@@ -51,8 +51,10 @@ public final class Fixture {
         @Id @GeneratedValue Long id;
         String title;
         @ManyToOne(fetch = FetchType.LAZY) Author author;
+        @ManyToOne(fetch = FetchType.LAZY) Publisher editor;
         @OneToMany(mappedBy = "book") List<Review> reviews = new ArrayList<>();
         public List<Review> getReviews() { return reviews; }
+        public Publisher getEditor() { return editor; }
     }
 
     @Entity(name = "Review")
@@ -92,6 +94,10 @@ public final class Fixture {
                     Book book = new Book();
                     book.title = "b" + b;
                     book.author = author;
+                    Publisher editor = new Publisher();
+                    editor.name = "e" + a + "-" + b;
+                    em.persist(editor);
+                    book.editor = editor;
                     em.persist(book);
                     for (int r = 0; r < reviewsEach; r++) {
                         Review review = new Review();
@@ -135,6 +141,27 @@ public final class Fixture {
         public int pagedBookCounts(int page, int size) {
             return authors.findAllBy(Pageable.ofSize(size).withPage(page)).stream()
                     .mapToInt(a -> a.getBooks().size()).sum();
+        }
+
+        /** One author by id, then every book's editor: a depth-2 to-one behind a lazy parent. */
+        @Transactional(readOnly = true)
+        public int oneAuthorEditorNames(long authorId) {
+            return authors.findById(authorId).orElseThrow().getBooks().stream()
+                    .mapToInt(b -> b.getEditor().getName().length())
+                    .sum();
+        }
+
+        /** One author by id, then every review of every book: a depth-2 path behind a lazy parent. */
+        @Transactional(readOnly = true)
+        public int oneAuthorReviewCount(long authorId) {
+            return authors.findById(authorId).orElseThrow().getBooks().stream()
+                    .mapToInt(b -> b.getReviews().size())
+                    .sum();
+        }
+
+        @Transactional(readOnly = true)
+        public long firstAuthorId() {
+            return em.createQuery("select min(a.id) from Author a", Long.class).getSingleResult();
         }
 
         /** No transaction and no open-in-view: the results come back detached. */

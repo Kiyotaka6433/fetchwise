@@ -88,4 +88,26 @@ class CountingModeTest {
         assertThat(queries.flushes(() -> library.renamePublisherThenRead(publisherId))).isEqualTo(1);
         assertThat(metrics.snapshot().prefetchedPaths()).isGreaterThan(prefetchesBefore);
     }
+
+    @Test
+    void singleRootChainPrefetchesTheLazyParentAndThePathUnderIt() {
+        long id = library.firstAuthorId();
+        // Author by id, its books, then one reviews load per book (3 books).
+        for (int i = 0; i < 10; i++) {
+            assertThat(queries.count(() -> library.oneAuthorReviewCount(id))).isEqualTo(1 + 1 + 3);
+        }
+        // One owner can never justify prefetching books on its own, but books then books.reviews
+        // (two collections, so two queries) replaces four lazy loads.
+        assertThat(queries.count(() -> library.oneAuthorReviewCount(id))).isEqualTo(1 + 2);
+        assertThat(library.oneAuthorReviewCount(id)).isEqualTo(3 * 2);
+    }
+
+    @Test
+    void singleRootChainToAToOneIsOneJoin() {
+        long id = library.firstAuthorId();
+        for (int i = 0; i < 10; i++) {
+            assertThat(queries.count(() -> library.oneAuthorEditorNames(id))).isEqualTo(1 + 1 + 3);
+        }
+        assertThat(queries.count(() -> library.oneAuthorEditorNames(id))).isEqualTo(1 + 1);
+    }
 }

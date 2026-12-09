@@ -2,6 +2,7 @@ package io.fetchwise;
 
 import io.fetchwise.context.CallContext;
 import io.fetchwise.model.AssociationPath;
+import io.fetchwise.predict.FanoutStats;
 import io.fetchwise.predict.Predictor;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
@@ -23,11 +24,13 @@ final class SessionTracker {
 
     private final Predictor predictor;
     private final FetchwiseMetrics metrics;
+    private final FanoutStats fanout;
     private final Map<Session, List<CallRecord>> open = new IdentityHashMap<>();
 
-    SessionTracker(Predictor predictor, FetchwiseMetrics metrics) {
+    SessionTracker(Predictor predictor, FetchwiseMetrics metrics, FanoutStats fanout) {
         this.predictor = predictor;
         this.metrics = metrics;
+        this.fanout = fanout;
     }
 
     void add(Session session, CallRecord record) {
@@ -69,6 +72,13 @@ final class SessionTracker {
             for (CallRecord record : records) {
                 for (Pending pending : record.pending) {
                     boolean used = pending.wasUsed(record.roots);
+                    if (pending.owners.isEmpty() && pending.path.depth() > 1) {
+                        // Deferred: the parent was lazy at call time. If it got loaded, note the fan-out.
+                        int owners = pending.path.owners(record.roots).size();
+                        if (owners > 0) {
+                            fanout.record(record.context, pending.path.path(), owners);
+                        }
+                    }
                     predictor.update(record.context, pending.path.path(), used);
                     metrics.labels.incrementAndGet();
                     if (used) {
