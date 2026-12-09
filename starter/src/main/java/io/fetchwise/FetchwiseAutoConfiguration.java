@@ -10,9 +10,12 @@ import io.fetchwise.predict.Predictor;
 import jakarta.persistence.EntityManagerFactory;
 import org.aopalliance.intercept.MethodInterceptor;
 import org.aopalliance.intercept.MethodInvocation;
+import java.util.List;
+import org.springframework.beans.factory.BeanFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.AutoConfigurationPackages;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -45,15 +48,20 @@ public class FetchwiseAutoConfiguration {
     @Bean
     @ConditionalOnBean(EntityManagerFactory.class)
     RepositoryCallInterceptor fetchwiseInterceptor(EntityManagerFactory emf, FetchwiseProperties properties,
-                                                   Predictor predictor, FetchwiseMetrics metrics) {
+                                                   Predictor predictor, FetchwiseMetrics metrics,
+                                                   BeanFactory beanFactory) {
         int batch = properties.getLazyBatchSize();
         if (batch <= 0) {
             Object configured = emf.getProperties().get("hibernate.default_batch_fetch_size");
             batch = configured == null ? 1 : Integer.parseInt(configured.toString().trim());
         }
+        List<String> packages = properties.getApplicationPackages();
+        if (packages.isEmpty() && AutoConfigurationPackages.has(beanFactory)) {
+            packages = AutoConfigurationPackages.get(beanFactory);
+        }
         return new RepositoryCallInterceptor(emf, properties, new EntityModel(emf, properties.getMaxDepth()),
                 new Prefetcher(emf.getPersistenceUnitUtil()), predictor,
-                new DecisionRule(properties.getWasteCost(), batch, properties.getConfidence()), new ContextResolver(), metrics);
+                new DecisionRule(properties.getWasteCost(), batch, properties.getConfidence()), new ContextResolver(packages), metrics);
     }
 
     /**

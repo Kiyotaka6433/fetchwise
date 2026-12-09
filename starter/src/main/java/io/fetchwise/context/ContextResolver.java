@@ -6,9 +6,19 @@ import java.util.List;
 import java.util.stream.Collectors;
 import org.springframework.util.ClassUtils;
 
-/** Builds a {@link CallContext} from the stack and, when present, the current HTTP request. */
+/**
+ * Builds a {@link CallContext} from the stack and, when present, the current HTTP request.
+ *
+ * <p>An application frame is one in the application's own packages: Spring Boot's
+ * auto-configuration packages (the {@code @SpringBootApplication} package and below) unless
+ * {@code fetchwise.application-packages} says otherwise. Telling frameworks apart by name prefix
+ * alone fails for apps that live under a framework's namespace; Spring PetClinic is
+ * {@code org.springframework.samples.petclinic}. The prefix list is only the fallback when no
+ * packages are known.
+ */
 public final class ContextResolver {
 
+    /** Fallback when the application's packages are unknown: everything not under these is application code. */
     private static final String[] FRAMEWORK_PREFIXES = {
             "java.", "javax.", "jdk.", "sun.", "com.sun.", "jakarta.",
             "org.springframework.", "org.hibernate.", "org.apache.", "org.junit.",
@@ -21,7 +31,33 @@ public final class ContextResolver {
             "org.springframework.web.context.request.RequestContextHolder", ContextResolver.class.getClassLoader())
             && ClassUtils.isPresent("jakarta.servlet.http.HttpServletRequest", ContextResolver.class.getClassLoader());
 
+    /**
+     * Where a walk can stop: below these frames sit only the servlet container and its filters, so a
+     * repository call has no application caller further down.
+     */
+    private static final String[] BOUNDARIES = {
+            "org.springframework.web.servlet.DispatcherServlet", "org.springframework.web.servlet.FrameworkServlet",
+            "jakarta.servlet.http.HttpServlet"
+    };
+
+    /** A walk never goes deeper than this, whatever the stack looks like. */
+    static final int MAX_FRAMES = 256;
+
     private final StackWalker walker = StackWalker.getInstance();
+    private final String[] applicationPrefixes;
+
+    /** Uses the framework-prefix fallback to find application frames. */
+    public ContextResolver() {
+        this(List.of());
+    }
+
+    /** @param applicationPackages the application's base packages; empty to use the fallback */
+    public ContextResolver(List<String> applicationPackages) {
+        this.applicationPrefixes = applicationPackages.stream()
+                .filter(p -> !p.isBlank())
+                .map(p -> p.endsWith(".") ? p : p + ".")
+                .toArray(String[]::new);
+    }
 
     /** @param roots number of entities the call returned */
     public CallContext resolve(Method repositoryMethod, int roots) {
@@ -42,18 +78,40 @@ public final class ContextResolver {
         return new CallContext(callSite, endpoint, features);
     }
 
-    /** Up to {@code limit} frames outside frameworks and proxies, innermost first. */
+    /** Up to {@code limit} application frames, innermost first, stopping at the servlet boundary. */
     List<String> applicationFrames(int limit) {
         return walker.walk(stream -> stream
+                .limit(MAX_FRAMES)
+                .takeWhile(f -> !isBoundary(f.getClassName()))
                 .filter(f -> isApplication(f.getClassName()))
                 .limit(limit)
                 .map(f -> simpleName(f.getClassName()) + "." + f.getMethodName())
                 .collect(Collectors.toList()));
     }
 
-    private static boolean isApplication(String className) {
+    private static boolean isBoundary(String className) {
+        for (String boundary : BOUNDARIES) {
+            if (className.equals(boundary)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    boolean isApplication(String className) {
+        if (className.contains("$$") || className.contains("$Proxy")) {
+            return false;
+        }
         int dot = className.lastIndexOf('.');
         if (dot > 0 && OWN_PACKAGES.contains(className.substring(0, dot))) {
+            return false;
+        }
+        if (applicationPrefixes.length > 0) {
+            for (String prefix : applicationPrefixes) {
+                if (className.startsWith(prefix)) {
+                    return true;
+                }
+            }
             return false;
         }
         for (String prefix : FRAMEWORK_PREFIXES) {
@@ -61,7 +119,7 @@ public final class ContextResolver {
                 return false;
             }
         }
-        return !className.contains("$$") && !className.contains("$Proxy");
+        return true;
     }
 
     private static String simpleName(String className) {

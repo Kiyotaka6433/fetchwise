@@ -43,6 +43,12 @@ public class FetchwiseProperties {
     /** Paths for {@link Mode#STATIC}, written as {@code EntityName.path}, e.g. {@code Article.comments}. */
     private List<String> staticPaths = new ArrayList<>();
 
+    /**
+     * Packages whose frames count as application code when finding call sites. Empty means Spring
+     * Boot's auto-configuration packages (where {@code @SpringBootApplication} sits).
+     */
+    private List<String> applicationPackages = new ArrayList<>();
+
     public enum Mode {
         /** Do nothing at all. */
         OFF,
@@ -74,6 +80,8 @@ public class FetchwiseProperties {
     public void setWasteCost(double wasteCost) { this.wasteCost = wasteCost; }
     public int getLazyBatchSize() { return lazyBatchSize; }
     public void setLazyBatchSize(int lazyBatchSize) { this.lazyBatchSize = lazyBatchSize; }
+    public List<String> getApplicationPackages() { return applicationPackages; }
+    public void setApplicationPackages(List<String> applicationPackages) { this.applicationPackages = applicationPackages; }
     public long getSeed() { return seed; }
     public void setSeed(long seed) { this.seed = seed; }
     public List<String> getStaticPaths() { return staticPaths; }
