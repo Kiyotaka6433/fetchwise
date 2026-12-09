@@ -1,34 +1,43 @@
 # bench
 
-Runs the vendored [Conduit](../conduit/README.md) app once per fetch policy against the same data
-and the same request sequence, and writes what each policy cost.
+Runs a vendored app ([Conduit](../conduit/README.md) or [PetClinic](../petclinic/README.md)) once
+per fetch policy against the same data and the same request sequence, and writes what each policy
+cost. Each app plugs in through `App.java`: its policies, its database settings, a seeded data set
+and a seeded workload.
 
 ## What one run does
 
 For each policy:
 
-1. Start Conduit in-process on a random port, with a fresh database (`bench_<policy>`) and that
-   policy's properties.
-2. Build the world: 60 users signed up over HTTP, then 300 articles, 25 tags, favourites (Zipf
-   popularity), follows and comments inserted over JDBC with fixed timestamps.
+1. Start the app in-process on a random port, with a fresh database (`bench_<app>_<policy>`) and
+   that policy's properties.
+2. Build the world. Conduit: 60 users signed up over HTTP, then 300 articles, 25 tags, favourites
+   (Zipf popularity), follows and comments inserted over JDBC with fixed timestamps. PetClinic: 400
+   owners with 1 to 4 pets each and 0 to 6 visits per pet, inserted over JDBC on top of the app's
+   own `data.sql`.
 3. Replay the workload: `--warmup` requests (the learners train here), then `--measure` requests.
    Requests go one at a time over real HTTP. That makes Hibernate's statement counter an exact
    per-request delta, and open-in-view and the session-end labelling run as in production.
 4. Record each request: statement count, entities and collections loaded, latency, fetchwise
    overhead, and a digest of the response body.
 
-The request mix (`Workload.java`) is what a RealWorld front end sends while people browse: article
-lists (home, by tag, by author, favourited by), article pages and their comments, profiles, tags,
-and a small share of writes (favourite, unfavourite, comment). Half of the requests that allow it
-are signed in. The sequence depends only on `--seed`, never on responses, so every policy replays
+The Conduit mix (`ConduitWorkload.java`) is what a RealWorld front end sends while people browse:
+article lists (home, by tag, by author, favourited by), article pages and their comments,
+profiles, tags, and a small share of writes (favourite, unfavourite, comment). Half of the requests
+that allow it are signed in. The PetClinic mix (`PetClinicWorkload.java`) is what the front desk
+does: list and search owners, open an owner, open the edit forms, book visits, and look at the
+vets. In both, the sequence depends only on `--seed`, never on responses, so every policy replays
 the same requests.
 
 **Correctness check.** Each measured response is digested after removing timestamps and tokens
-and sorting arrays (`Canonical.java`). Each digest is compared with LAZY's at the same index. A
+and sorting arrays (`Canonical.java`). PetClinic's HTML is digested as it is, since nothing in it varies between runs. Each digest is
+compared with LAZY's at the same index, along with the status code. A
 policy that changed what the app returns would show up in the "Responses differing from LAZY"
 column.
 
 ## Policies
+
+Conduit:
 
 | Policy | What it is |
 |---|---|
@@ -44,12 +53,21 @@ column.
 | `COUNTING_ENDPOINT_BATCH16` | `COUNTING_ENDPOINT` on top of batch size 16 |
 | `LEARNED_BATCH16` | `LEARNED` on top of batch size 16 |
 
+PetClinic has the same policies, plus `SHIPPED`: upstream's EAGER mappings together with upstream's
+own `default_batch_fetch_size=16`, which is exactly how the app ships. `EAGER` there is the EAGER
+mappings without the batch size. `STATIC` prefetches `Owner.pets`, `Owner.pets.visits`,
+`Owner.pets.type`, `Pet.visits`, `Pet.type` and `Vet.specialties`.
+
 ## Running it
 
-H2 in memory (statement counts; about 12 minutes for every policy at the defaults):
+H2 in memory (statement counts; roughly 10 to 15 minutes per app for every policy at the defaults):
 
 ```powershell
-./gradlew :bench:run --args="--db h2"
+./gradlew :bench:run --args="--app conduit --db h2"
+```
+
+```powershell
+./gradlew :bench:run --args="--app petclinic --db h2"
 ```
 
 PostgreSQL (latency is only meaningful here, because the statements cross a socket). Any
@@ -60,7 +78,7 @@ docker run -d --name fetchwise-pg -e POSTGRES_PASSWORD=bench -p 55432:5432 postg
 ```
 
 ```powershell
-./gradlew :bench:run --args="--db postgres --pg-url jdbc:postgresql://localhost:55432/ --pg-user postgres --pg-password bench"
+./gradlew :bench:run --args="--app conduit --db postgres --pg-url jdbc:postgresql://localhost:55432/ --pg-user postgres --pg-password bench"
 ```
 
 The run creates and drops one database per policy on that server.
@@ -69,6 +87,7 @@ The run creates and drops one database per policy on that server.
 
 | Option | Default | Meaning |
 |---|---|---|
+| `--app` | `conduit` | `conduit` or `petclinic` |
 | `--db` | `h2` | `h2` or `postgres` |
 | `--policies` | all | comma-separated subset, e.g. `LAZY,BATCH16,LEARNED` |
 | `--warmup` | 3000 | requests before measuring |
@@ -83,9 +102,9 @@ The run creates and drops one database per policy on that server.
 
 ## Output
 
-Under `bench/results/<db>/`:
+Under `bench/results/<app>/<db>/`:
 
 - `summary.md`: the tables (measured phase, per endpoint, fetchwise internals, learning curve)
 - `policies.csv`, `groups.csv`, `learning.csv`: the numbers behind them
 
-`bench/results/raw/<db>-<policy>.csv` has every request. It is not committed.
+`bench/results/raw/<app>-<db>-<policy>.csv` has every request. It is not committed.
