@@ -43,7 +43,7 @@ public final class LogisticPredictor implements Predictor {
 
     @Override
     public long observations(CallContext context, String path) {
-        AtomicLong n = observations.get(context.callSite() + "|" + path);
+        AtomicLong n = observations.get(observationKey(context, path));
         return n == null ? 0 : n.get();
     }
 
@@ -56,7 +56,15 @@ public final class LogisticPredictor implements Predictor {
             squaredGradients[i] += (float) (g * g);
             weights[i] -= (float) (learningRate * g / Math.sqrt(squaredGradients[i] + 1e-8));
         }
-        observations.computeIfAbsent(context.callSite() + "|" + path, k -> new AtomicLong()).incrementAndGet();
+        observations.computeIfAbsent(observationKey(context, path), k -> new AtomicLong()).incrementAndGet();
+    }
+
+    /**
+     * Labels are counted per endpoint: the model can separate endpoints, so its confidence about one
+     * endpoint should rest on that endpoint's labels, not on the call site's total.
+     */
+    private static String observationKey(CallContext context, String path) {
+        return context.callSite() + "|" + path + "|" + context.endpoint();
     }
 
     private double score(int[] x) {

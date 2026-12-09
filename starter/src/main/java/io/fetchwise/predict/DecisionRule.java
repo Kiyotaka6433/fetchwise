@@ -10,10 +10,31 @@ public final class DecisionRule {
 
     private final double wasteCost;
     private final int lazyBatchSize;
+    private final double confidence;
 
     public DecisionRule(double wasteCost, int lazyBatchSize) {
+        this(wasteCost, lazyBatchSize, 0);
+    }
+
+    /**
+     * @param confidence standard deviations subtracted from the estimate before the rule is applied; 0
+     *                   uses the estimate as is
+     */
+    public DecisionRule(double wasteCost, int lazyBatchSize, double confidence) {
         this.wasteCost = wasteCost;
         this.lazyBatchSize = Math.max(1, lazyBatchSize);
+        this.confidence = confidence;
+    }
+
+    /**
+     * A pessimistic use rate: the estimate minus {@code confidence} standard errors of a rate seen over
+     * {@code labels} labels (plus the prior's two). A prefetched path stops producing labels, except on
+     * exploration calls, so it is only worth committing to one when the evidence clears break-even with
+     * room to spare. A path left lazy keeps producing labels, so erring towards lazy corrects itself.
+     */
+    public double lowerBound(double p, long labels) {
+        double se = Math.sqrt(p * (1 - p) / (labels + 2.0));
+        return Math.max(0, p - confidence * se);
     }
 
     /** @param owners entities the path would be loaded for (roots at depth 1) */

@@ -128,6 +128,9 @@ public final class RepositoryCallInterceptor implements MethodInterceptor {
                         long t = System.nanoTime();
                         int statements = prefetcher.prefetchChain(em, path, roots);
                         prefetchTime += System.nanoTime() - t;
+                        Session session = em.unwrap(Session.class);
+                        tracker.markPrefetched(session, path.parent(), roots);
+                        tracker.markPrefetched(session, path, path.owners(roots));
                         record.pending.removeIf(p -> p == lazyParent); // identity: entity equals may be unsafe
                         leftLazy.remove(path.parent());
                         if (log.isDebugEnabled()) {
@@ -143,6 +146,7 @@ public final class RepositoryCallInterceptor implements MethodInterceptor {
                     long t = System.nanoTime();
                     int statements = prefetcher.prefetch(em, path, roots);
                     prefetchTime += System.nanoTime() - t;
+                    tracker.markPrefetched(em.unwrap(Session.class), path, pending);
                     if (log.isDebugEnabled()) {
                         log.debug("prefetched {}.{} for {} owners at {} ({} statements)",
                                 rootName, path, pending.size(), context.callSite(), statements);
@@ -174,9 +178,11 @@ public final class RepositoryCallInterceptor implements MethodInterceptor {
         return switch (properties.getMode()) {
             case OFF, OBSERVE -> false;
             case STATIC -> staticPaths.contains(rootName + "." + path.path());
-            case COUNTING, COUNTING_ENDPOINT, LEARNED -> predictor.observations(context, path.path())
-                    >= properties.getMinObservations()
-                    && rule.shouldPrefetch(predictor.probability(context, path.path()), owners);
+            case COUNTING, COUNTING_ENDPOINT, LEARNED -> {
+                long labels = predictor.observations(context, path.path());
+                yield labels >= properties.getMinObservations() && rule.shouldPrefetch(
+                        rule.lowerBound(predictor.probability(context, path.path()), labels), owners);
+            }
         };
     }
 
@@ -186,10 +192,11 @@ public final class RepositoryCallInterceptor implements MethodInterceptor {
             case STATIC -> staticPaths.contains(rootName + "." + path.path());
             case COUNTING, COUNTING_ENDPOINT, LEARNED -> {
                 double childOwners = fanout.mean(context, path.path());
+                long labels = predictor.observations(context, path.path());
                 yield childOwners > 0
-                        && predictor.observations(context, path.path()) >= properties.getMinObservations()
-                        && rule.shouldPrefetchChain(predictor.probability(context, path.path()), parentOwners,
-                        childOwners, Prefetcher.chainStatements(path));
+                        && labels >= properties.getMinObservations()
+                        && rule.shouldPrefetchChain(rule.lowerBound(predictor.probability(context, path.path()),
+                        labels), parentOwners, childOwners, Prefetcher.chainStatements(path));
             }
         };
     }

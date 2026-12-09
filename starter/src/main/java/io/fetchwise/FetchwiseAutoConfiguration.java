@@ -53,7 +53,7 @@ public class FetchwiseAutoConfiguration {
         }
         return new RepositoryCallInterceptor(emf, properties, new EntityModel(emf, properties.getMaxDepth()),
                 new Prefetcher(emf.getPersistenceUnitUtil()), predictor,
-                new DecisionRule(properties.getWasteCost(), batch), new ContextResolver(), metrics);
+                new DecisionRule(properties.getWasteCost(), batch, properties.getConfidence()), new ContextResolver(), metrics);
     }
 
     /**

@@ -23,6 +23,12 @@ public class FetchwiseProperties {
     /** Use rate assumed for a (call site, path) before it has labels; shared by every predictor. */
     private double prior = 0.25;
 
+    /**
+     * Standard errors subtracted from a predicted use rate before deciding. Prefetched paths stop
+     * producing labels, so the decision is made on a pessimistic estimate.
+     */
+    private double confidence = 1.0;
+
     /** Cost of an unused prefetch, in query-equivalents, on top of the query itself. */
     private double wasteCost = 1.0;
 
@@ -62,6 +68,8 @@ public class FetchwiseProperties {
     public void setMinObservations(int minObservations) { this.minObservations = minObservations; }
     public double getPrior() { return prior; }
     public void setPrior(double prior) { this.prior = prior; }
+    public double getConfidence() { return confidence; }
+    public void setConfidence(double confidence) { this.confidence = confidence; }
     public double getWasteCost() { return wasteCost; }
     public void setWasteCost(double wasteCost) { this.wasteCost = wasteCost; }
     public int getLazyBatchSize() { return lazyBatchSize; }

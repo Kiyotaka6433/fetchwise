@@ -5,9 +5,12 @@ import io.fetchwise.model.AssociationPath;
 import io.fetchwise.predict.FanoutStats;
 import io.fetchwise.predict.Predictor;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import org.hibernate.Hibernate;
 import org.hibernate.Session;
 import org.hibernate.SessionEventListener;
 import org.slf4j.Logger;
@@ -17,6 +20,11 @@ import org.slf4j.LoggerFactory;
  * Holds the paths each call left lazy until the Hibernate session ends, then labels them: a path
  * counts as used if it became loaded after the call returned. Labelling at session end, not at
  * commit, catches lazy loads in the view layer when open-in-view is on.
+ *
+ * <p>fetchwise's own prefetches also initialize collections and proxies, and those can be reached
+ * through other paths (a user prefetched as a favoriter may also be an article's author). Every value
+ * a prefetch initialized is remembered per session, and a label whose only evidence is such a value
+ * is skipped: otherwise the predictor learns from its own actions and over-fetching feeds itself.
  */
 final class SessionTracker {
 
@@ -25,7 +33,7 @@ final class SessionTracker {
     private final Predictor predictor;
     private final FetchwiseMetrics metrics;
     private final FanoutStats fanout;
-    private final Map<Session, List<CallRecord>> open = new IdentityHashMap<>();
+    private final Map<Session, State> open = new IdentityHashMap<>();
 
     SessionTracker(Predictor predictor, FetchwiseMetrics metrics, FanoutStats fanout) {
         this.predictor = predictor;
@@ -33,16 +41,42 @@ final class SessionTracker {
         this.fanout = fanout;
     }
 
+    /** What one session has seen so far. */
+    private static final class State {
+        final List<CallRecord> records = new ArrayList<>();
+        final Set<Object> prefetched = Collections.newSetFromMap(new IdentityHashMap<>());
+    }
+
     void add(Session session, CallRecord record) {
+        State state = state(session);
+        synchronized (state) {
+            state.records.add(record);
+        }
+    }
+
+    /** Remembers the values a prefetch of {@code path} initialized on {@code owners}. */
+    void markPrefetched(Session session, AssociationPath path, List<?> owners) {
+        State state = state(session);
+        synchronized (state) {
+            for (Object owner : owners) {
+                Object value = path.read(owner);
+                if (value != null && value != AssociationPath.UNREACHABLE) {
+                    state.prefetched.add(value);
+                }
+            }
+        }
+    }
+
+    private State state(Session session) {
+        State state;
         boolean first;
         synchronized (open) {
-            List<CallRecord> records = open.get(session);
-            first = records == null;
+            state = open.get(session);
+            first = state == null;
             if (first) {
-                records = new ArrayList<>();
-                open.put(session, records);
+                state = new State();
+                open.put(session, state);
             }
-            records.add(record);
         }
         if (first) {
             session.addEventListeners(new SessionEventListener() {
@@ -52,6 +86,7 @@ final class SessionTracker {
                 }
             });
         }
+        return state;
     }
 
     int openSessions() {
@@ -61,17 +96,16 @@ final class SessionTracker {
     }
 
     private void complete(Session session) {
-        List<CallRecord> records;
+        State state;
         synchronized (open) {
-            records = open.remove(session);
+            state = open.remove(session);
         }
-        if (records == null) {
+        if (state == null) {
             return;
         }
         try {
-            for (CallRecord record : records) {
+            for (CallRecord record : state.records) {
                 for (Pending pending : record.pending) {
-                    boolean used = pending.wasUsed(record.roots);
                     if (pending.owners.isEmpty() && pending.path.depth() > 1) {
                         // Deferred: the parent was lazy at call time. If it got loaded, note the fan-out.
                         int owners = pending.path.owners(record.roots).size();
@@ -79,6 +113,12 @@ final class SessionTracker {
                             fanout.record(record.context, pending.path.path(), owners);
                         }
                     }
+                    Label label = pending.label(record.roots, state.prefetched);
+                    if (label == Label.UNKNOWN) {
+                        metrics.labelsSkipped.incrementAndGet();
+                        continue;
+                    }
+                    boolean used = label == Label.USED;
                     predictor.update(record.context, pending.path.path(), used);
                     metrics.labels.incrementAndGet();
                     if (used) {
@@ -91,6 +131,8 @@ final class SessionTracker {
             log.warn("fetchwise could not label a session", e);
         }
     }
+
+    enum Label { USED, UNUSED, UNKNOWN }
 
     /** One repository call and the candidate paths it did not prefetch. */
     static final class CallRecord {
@@ -110,14 +152,20 @@ final class SessionTracker {
      * decided from whatever is reachable at session end.
      */
     record Pending(AssociationPath path, List<Object> owners) {
-        boolean wasUsed(List<?> roots) {
+        Label label(List<?> roots, Set<Object> prefetched) {
             List<?> candidates = owners.isEmpty() ? path.owners(roots) : owners;
+            boolean onlyOurs = false;
             for (Object owner : candidates) {
-                if (path.isUsedOn(owner)) {
-                    return true;
+                Object value = path.read(owner);
+                if (value == null || value == AssociationPath.UNREACHABLE || !Hibernate.isInitialized(value)) {
+                    continue;
                 }
+                if (!prefetched.contains(value)) {
+                    return Label.USED;
+                }
+                onlyOurs = true;
             }
-            return false;
+            return onlyOurs ? Label.UNKNOWN : Label.UNUSED;
         }
     }
 }
