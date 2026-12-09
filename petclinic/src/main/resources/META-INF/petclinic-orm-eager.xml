@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Restores the upstream app's fetch plan: every association the original code mapped EAGER
+  (Pet.type had no fetch attribute, and a many-to-one is EAGER by default). The Java mappings in
+  this module are LAZY (see README); load this file with
+  spring.jpa.mapping-resources=META-INF/petclinic-orm-eager.xml to run the app as shipped.
+  Each attribute is restated in full because an XML attribute mapping replaces the annotation one.
+-->
+<entity-mappings xmlns="https://jakarta.ee/xml/ns/persistence/orm"
+                 xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                 xsi:schemaLocation="https://jakarta.ee/xml/ns/persistence/orm https://jakarta.ee/xml/ns/persistence/orm/orm_3_2.xsd"
+                 version="3.2">
+
+    <entity class="org.springframework.samples.petclinic.owner.Owner" access="FIELD">
+        <attributes>
+            <one-to-many name="pets" fetch="EAGER">
+                <order-by>name</order-by>
+                <join-column name="owner_id"/>
+                <cascade><cascade-all/></cascade>
+            </one-to-many>
+        </attributes>
+    </entity>
+
+    <entity class="org.springframework.samples.petclinic.owner.Pet" access="FIELD">
+        <attributes>
+            <many-to-one name="type" fetch="EAGER">
+                <join-column name="type_id"/>
+            </many-to-one>
+            <one-to-many name="visits" fetch="EAGER">
+                <order-by>date ASC</order-by>
+                <join-column name="pet_id"/>
+                <cascade><cascade-all/></cascade>
+            </one-to-many>
+        </attributes>
+    </entity>
+
+    <entity class="org.springframework.samples.petclinic.vet.Vet" access="FIELD">
+        <attributes>
+            <many-to-many name="specialties" fetch="EAGER">
+                <join-table name="vet_specialties">
+                    <join-column name="vet_id"/>
+                    <inverse-join-column name="specialty_id"/>
+                </join-table>
+            </many-to-many>
+        </attributes>
+    </entity>
+</entity-mappings>
