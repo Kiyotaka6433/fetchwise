@@ -1,0 +1,13 @@
+.gradle/
+build/
+out/
+*.class
+.idea/
+*.iml
+.vscode/
+.venv/
+__pycache__/
+.env
+.DS_Store
+Thumbs.db
+bench/results/raw/
