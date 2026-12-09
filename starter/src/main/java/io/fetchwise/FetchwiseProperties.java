@@ -1,0 +1,73 @@
+package io.fetchwise;
+
+import java.util.ArrayList;
+import java.util.List;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+
+/** Settings under {@code fetchwise.*}. */
+@ConfigurationProperties("fetchwise")
+public class FetchwiseProperties {
+
+    /** Which policy decides prefetches. */
+    private Mode mode = Mode.LEARNED;
+
+    /** Fraction of calls that skip prefetching so prefetched paths keep getting labels. */
+    private double exploration = 0.05;
+
+    /** Deepest association path considered, counted in entity hops ({@code comments.author} is 2). */
+    private int maxDepth = 2;
+
+    /** Labels a (call site, path) needs before it may be prefetched. */
+    private int minObservations = 3;
+
+    /** Use rate assumed for a (call site, path) before it has labels; shared by every predictor. */
+    private double prior = 0.25;
+
+    /** Cost of an unused prefetch, in query-equivalents, on top of the query itself. */
+    private double wasteCost = 1.0;
+
+    /**
+     * Hibernate batch size that lazy loads would use; 0 means read {@code hibernate.default_batch_fetch_size}.
+     */
+    private int lazyBatchSize = 0;
+
+    /** Seed for the exploration coin; 0 means non-deterministic. */
+    private long seed = 0;
+
+    /** Paths for {@link Mode#STATIC}, written as {@code EntityName.path}, e.g. {@code Article.comments}. */
+    private List<String> staticPaths = new ArrayList<>();
+
+    public enum Mode {
+        /** Do nothing at all. */
+        OFF,
+        /** Record labels, never prefetch. */
+        OBSERVE,
+        /** Always prefetch {@code static-paths}: a hand-written plan. */
+        STATIC,
+        /** Smoothed use rate per (call site, path). */
+        COUNTING,
+        /** Smoothed use rate per (call site, path, endpoint). */
+        COUNTING_ENDPOINT,
+        /** Online logistic regression over hashed request features. */
+        LEARNED
+    }
+
+    public Mode getMode() { return mode; }
+    public void setMode(Mode mode) { this.mode = mode; }
+    public double getExploration() { return exploration; }
+    public void setExploration(double exploration) { this.exploration = exploration; }
+    public int getMaxDepth() { return maxDepth; }
+    public void setMaxDepth(int maxDepth) { this.maxDepth = maxDepth; }
+    public int getMinObservations() { return minObservations; }
+    public void setMinObservations(int minObservations) { this.minObservations = minObservations; }
+    public double getPrior() { return prior; }
+    public void setPrior(double prior) { this.prior = prior; }
+    public double getWasteCost() { return wasteCost; }
+    public void setWasteCost(double wasteCost) { this.wasteCost = wasteCost; }
+    public int getLazyBatchSize() { return lazyBatchSize; }
+    public void setLazyBatchSize(int lazyBatchSize) { this.lazyBatchSize = lazyBatchSize; }
+    public long getSeed() { return seed; }
+    public void setSeed(long seed) { this.seed = seed; }
+    public List<String> getStaticPaths() { return staticPaths; }
+    public void setStaticPaths(List<String> staticPaths) { this.staticPaths = staticPaths; }
+}

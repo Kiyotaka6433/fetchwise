@@ -1,0 +1,196 @@
+package io.fetchwise;
+
+import io.fetchwise.FetchwiseProperties.Mode;
+import io.fetchwise.SessionTracker.CallRecord;
+import io.fetchwise.SessionTracker.Pending;
+import io.fetchwise.context.CallContext;
+import io.fetchwise.context.ContextResolver;
+import io.fetchwise.model.AssociationPath;
+import io.fetchwise.model.EntityModel;
+import io.fetchwise.model.Prefetcher;
+import io.fetchwise.predict.DecisionRule;
+import io.fetchwise.predict.Predictor;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityManagerFactory;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.Random;
+import java.util.Set;
+import java.util.concurrent.ThreadLocalRandom;
+import org.aopalliance.intercept.MethodInterceptor;
+import org.aopalliance.intercept.MethodInvocation;
+import org.hibernate.Hibernate;
+import org.hibernate.Session;
+import org.hibernate.proxy.HibernateProxy;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.orm.jpa.EntityManagerHolder;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+/**
+ * Wraps every Spring Data repository method. After the real query returns, it decides per
+ * candidate path whether to prefetch, runs the prefetches, and hands the paths it left lazy to the
+ * {@link SessionTracker} for labelling.
+ */
+public final class RepositoryCallInterceptor implements MethodInterceptor {
+
+    private static final Logger log = LoggerFactory.getLogger(RepositoryCallInterceptor.class);
+
+    private final EntityManagerFactory emf;
+    private final FetchwiseProperties properties;
+    private final EntityModel model;
+    private final Prefetcher prefetcher;
+    private final Predictor predictor;
+    private final DecisionRule rule;
+    private final ContextResolver resolver;
+    private final SessionTracker tracker;
+    private final FetchwiseMetrics metrics;
+    private final Set<String> staticPaths;
+    private final Random seeded;
+
+    public RepositoryCallInterceptor(EntityManagerFactory emf, FetchwiseProperties properties, EntityModel model,
+                                     Prefetcher prefetcher, Predictor predictor, DecisionRule rule,
+                                     ContextResolver resolver, FetchwiseMetrics metrics) {
+        this.emf = emf;
+        this.properties = properties;
+        this.model = model;
+        this.prefetcher = prefetcher;
+        this.predictor = predictor;
+        this.rule = rule;
+        this.resolver = resolver;
+        this.metrics = metrics;
+        this.tracker = new SessionTracker(predictor, metrics);
+        this.staticPaths = Set.copyOf(properties.getStaticPaths());
+        this.seeded = properties.getSeed() != 0 ? new Random(properties.getSeed()) : null;
+    }
+
+    @Override
+    public Object invoke(MethodInvocation invocation) throws Throwable {
+        if (properties.getMode() == Mode.OFF) {
+            return invocation.proceed();
+        }
+        // Checked before the call: only a session that outlives this call can lazy-load later.
+        EntityManager em = boundEntityManager();
+        if (em == null) {
+            metrics.skippedNoSession.incrementAndGet();
+            return invocation.proceed();
+        }
+        Object result = invocation.proceed();
+        long start = System.nanoTime();
+        long prefetchTime = 0;
+        try {
+            List<Object> roots = roots(result);
+            if (roots.isEmpty()) {
+                return result;
+            }
+            Class<?> rootClass = Hibernate.getClass(roots.getFirst());
+            List<AssociationPath> paths = model.pathsFor(rootClass);
+            if (paths.isEmpty()) {
+                return result;
+            }
+            String rootName = model.entityName(rootClass).orElse(rootClass.getSimpleName());
+            roots.removeIf(r -> Hibernate.getClass(r) != rootClass);
+            metrics.trackedCalls.incrementAndGet();
+
+            CallContext context = resolver.resolve(invocation.getMethod(), roots.size());
+            boolean explore = properties.getMode() != Mode.STATIC && nextDouble() < properties.getExploration();
+            if (explore) {
+                metrics.exploreCalls.incrementAndGet();
+            }
+            CallRecord record = new CallRecord(context, List.copyOf(roots));
+
+            // Paths come parent-first, so a depth-2 decision sees what its parent's prefetch loaded.
+            for (AssociationPath path : paths) {
+                List<Object> owners = path.owners(roots);
+                List<Object> pending = new ArrayList<>();
+                for (Object owner : owners) {
+                    if (!path.isLoadedOn(owner)) {
+                        pending.add(owner);
+                    }
+                }
+                if (pending.isEmpty() && !owners.isEmpty()) {
+                    continue; // already loaded by the query or an EAGER mapping: nothing to decide
+                }
+                if (!explore && !pending.isEmpty() && decide(context, rootName, path, pending.size())) {
+                    long t = System.nanoTime();
+                    int statements = prefetcher.prefetch(em, path, roots);
+                    prefetchTime += System.nanoTime() - t;
+                    if (log.isDebugEnabled()) {
+                        log.debug("prefetched {}.{} for {} owners at {} ({} statements)",
+                                rootName, path, pending.size(), context.callSite(), statements);
+                    }
+                    metrics.prefetchedPaths.incrementAndGet();
+                    metrics.prefetchStatements.addAndGet(statements);
+                } else if (properties.getMode() != Mode.STATIC) {
+                    record.pending.add(new Pending(path, pending));
+                }
+            }
+            if (!record.pending.isEmpty()) {
+                tracker.add(em.unwrap(Session.class), record);
+            }
+        } catch (RuntimeException e) {
+            metrics.errors.incrementAndGet();
+            log.warn("fetchwise skipped a call after an error; the query result is unchanged", e);
+        } finally {
+            metrics.prefetchNanos.addAndGet(prefetchTime);
+            metrics.overheadNanos.addAndGet(System.nanoTime() - start - prefetchTime);
+        }
+        return result;
+    }
+
+    private boolean decide(CallContext context, String rootName, AssociationPath path, int owners) {
+        return switch (properties.getMode()) {
+            case OFF, OBSERVE -> false;
+            case STATIC -> staticPaths.contains(rootName + "." + path.path());
+            case COUNTING, COUNTING_ENDPOINT, LEARNED -> predictor.observations(context, path.path())
+                    >= properties.getMinObservations()
+                    && rule.shouldPrefetch(predictor.probability(context, path.path()), owners);
+        };
+    }
+
+    private EntityManager boundEntityManager() {
+        if (TransactionSynchronizationManager.getResource(emf) instanceof EntityManagerHolder holder) {
+            return holder.getEntityManager();
+        }
+        return null;
+    }
+
+    private double nextDouble() {
+        if (seeded != null) {
+            synchronized (seeded) {
+                return seeded.nextDouble();
+            }
+        }
+        return ThreadLocalRandom.current().nextDouble();
+    }
+
+    /** Initialized entities in a repository result: an entity, Optional, or any Iterable (List, Page, Slice). */
+    private List<Object> roots(Object result) {
+        List<Object> roots = new ArrayList<>();
+        if (result instanceof Optional<?> optional) {
+            result = optional.orElse(null);
+        }
+        if (result instanceof Iterable<?> iterable) {
+            for (Object o : iterable) {
+                addIfEntity(o, roots);
+            }
+        } else if (result != null) {
+            addIfEntity(result, roots);
+        }
+        return roots;
+    }
+
+    private void addIfEntity(Object o, List<Object> roots) {
+        if (o == null || (o instanceof HibernateProxy p && p.getHibernateLazyInitializer().isUninitialized())) {
+            return;
+        }
+        if (model.entityName(Hibernate.getClass(o)).isPresent()) {
+            roots.add(o);
+        }
+    }
+
+    int openSessions() {
+        return tracker.openSessions();
+    }
+}

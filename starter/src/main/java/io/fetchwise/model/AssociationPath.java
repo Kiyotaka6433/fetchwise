@@ -1,0 +1,138 @@
+package io.fetchwise.model;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Member;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import org.hibernate.Hibernate;
+import org.hibernate.proxy.HibernateProxy;
+
+/**
+ * One prefetchable association path from a root entity, e.g. {@code comments.author}.
+ *
+ * <p>A path is a chain of hops. Each hop starts at an owner entity, may pass through embeddables
+ * ({@code contents.tags}) and ends at an association. {@code parent} is the path that loads this
+ * path's owners, or null at depth 1.
+ */
+public final class AssociationPath {
+
+    private final String path;
+    private final AssociationPath parent;
+    private final int depth;
+    private final String ownerEntityName;
+    private final String ownerIdAttribute;
+    private final String relativePath;
+    private final List<Member> members;
+    private final boolean collection;
+    private final Class<?> targetType;
+
+    AssociationPath(String path, AssociationPath parent, String ownerEntityName, String ownerIdAttribute,
+                    String relativePath, List<Member> members, boolean collection, Class<?> targetType) {
+        this.path = path;
+        this.parent = parent;
+        this.depth = parent == null ? 1 : parent.depth + 1;
+        this.ownerEntityName = ownerEntityName;
+        this.ownerIdAttribute = ownerIdAttribute;
+        this.relativePath = relativePath;
+        this.members = List.copyOf(members);
+        this.collection = collection;
+        this.targetType = targetType;
+    }
+
+    public String path() { return path; }
+    public AssociationPath parent() { return parent; }
+    public int depth() { return depth; }
+    public String ownerEntityName() { return ownerEntityName; }
+    public String ownerIdAttribute() { return ownerIdAttribute; }
+    /** Path from the owner entity, as written in a join fetch, e.g. {@code contents.tags}. */
+    public String relativePath() { return relativePath; }
+    public boolean isCollection() { return collection; }
+    public Class<?> targetType() { return targetType; }
+
+    /** Marker for "can't tell without loading something", e.g. an uninitialized proxy owner. */
+    public static final Object UNREACHABLE = new Object();
+
+    /**
+     * Reads the association value from an owner without initializing anything. Returns
+     * {@link #UNREACHABLE} when the owner is an uninitialized proxy.
+     */
+    public Object read(Object owner) {
+        Object current = owner;
+        if (current instanceof HibernateProxy proxy) {
+            if (proxy.getHibernateLazyInitializer().isUninitialized()) {
+                return UNREACHABLE;
+            }
+            current = proxy.getHibernateLazyInitializer().getImplementation();
+        }
+        for (Member member : members) {
+            if (current == null) {
+                return null;
+            }
+            current = readMember(member, current);
+        }
+        return current;
+    }
+
+    /** True if the association on this owner holds data (or is null), false if it is still lazy. */
+    public boolean isLoadedOn(Object owner) {
+        Object value = read(owner);
+        if (value == UNREACHABLE) {
+            return false;
+        }
+        return value == null || Hibernate.isInitialized(value);
+    }
+
+    /** True if the association on this owner is non-null and initialized: evidence it was used. */
+    public boolean isUsedOn(Object owner) {
+        Object value = read(owner);
+        return value != null && value != UNREACHABLE && Hibernate.isInitialized(value);
+    }
+
+    /** The entities this path reaches from one owner, if it is loaded. Used to find depth+1 owners. */
+    public void collectTargets(Object owner, List<Object> out) {
+        Object value = read(owner);
+        if (value == null || value == UNREACHABLE || !Hibernate.isInitialized(value)) {
+            return;
+        }
+        if (value instanceof Map<?, ?> map) {
+            out.addAll(map.values());
+        } else if (value instanceof Collection<?> c) {
+            out.addAll(c);
+        } else {
+            out.add(value);
+        }
+    }
+
+    /** The owners of this path reachable from the roots right now, without loading anything. */
+    public List<Object> owners(List<?> roots) {
+        if (parent == null) {
+            return new ArrayList<>(roots);
+        }
+        List<Object> parentOwners = parent.owners(roots);
+        List<Object> out = new ArrayList<>();
+        for (Object o : parentOwners) {
+            parent.collectTargets(o, out);
+        }
+        return out;
+    }
+
+    private static Object readMember(Member member, Object target) {
+        try {
+            if (member instanceof Field field) {
+                return field.get(target);
+            }
+            return ((Method) member).invoke(target);
+        } catch (IllegalAccessException | InvocationTargetException e) {
+            throw new IllegalStateException("fetchwise could not read " + member, e);
+        }
+    }
+
+    @Override
+    public String toString() {
+        return path;
+    }
+}
