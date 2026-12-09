@@ -10,10 +10,7 @@ import java.util.Random;
  * small share. The sequence depends only on the seed, never on responses, so every policy replays
  * exactly the same requests.
  */
-final class Workload {
-
-    record Request(String group, String method, String path, String body, String token) {
-    }
+final class ConduitWorkload {
 
     enum Group {
         HOME("GET /articles", 22),
@@ -38,12 +35,12 @@ final class Workload {
         }
     }
 
-    private final World world;
+    private final ConduitWorld world;
     private final Random random;
     private final int totalWeight;
     private int comments;
 
-    Workload(World world, long seed) {
+    ConduitWorkload(ConduitWorld world, long seed) {
         this.world = world;
         this.random = new Random(seed);
         int sum = 0;
@@ -88,14 +85,14 @@ final class Workload {
             case COMMENTS -> get(group, "/articles/" + slug + "/comments", signedIn ? token : null);
             case PROFILE -> get(group, "/profiles/" + user, signedIn ? token : null);
             case TAGS -> get(group, "/tags", null);
-            case FAVORITE -> new Request(group.label, "POST", "/articles/" + slug + "/favorite", null, token);
-            case UNFAVORITE -> new Request(group.label, "DELETE", "/articles/" + slug + "/favorite", null, token);
+            case FAVORITE -> new Request(group.label, "POST", "/articles/" + slug + "/favorite", null, null, token);
+            case UNFAVORITE -> new Request(group.label, "DELETE", "/articles/" + slug + "/favorite", null, null, token);
             case COMMENT -> new Request(group.label, "POST", "/articles/" + slug + "/comments",
-                    "{\"comment\":{\"body\":\"Bench comment " + (comments++) + "\"}}", token);
+                    "{\"comment\":{\"body\":\"Bench comment " + (comments++) + "\"}}", "application/json", token);
         };
     }
 
     private static Request get(Group group, String path, String token) {
-        return new Request(group.label, "GET", path, null, token);
+        return Request.get(group.label, path, token);
     }
 }

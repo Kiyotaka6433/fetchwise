@@ -7,6 +7,7 @@ plugins {
 dependencies {
     implementation(project(":starter"))
     implementation(project(":conduit"))
+    implementation(project(":petclinic"))
     runtimeOnly("com.h2database:h2")
     runtimeOnly("org.postgresql:postgresql")
 

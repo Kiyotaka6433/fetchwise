@@ -40,11 +40,13 @@ column.
 | `COUNTING` | fetchwise, use rate per (call site, path) |
 | `COUNTING_ENDPOINT` | fetchwise, use rate per (call site, path, endpoint) |
 | `LEARNED` | fetchwise, online logistic regression over request features |
+| `COUNTING_BATCH16` | `COUNTING` on top of batch size 16 |
+| `COUNTING_ENDPOINT_BATCH16` | `COUNTING_ENDPOINT` on top of batch size 16 |
 | `LEARNED_BATCH16` | `LEARNED` on top of batch size 16 |
 
 ## Running it
 
-H2 in memory (statement counts; about 5 minutes for every policy at the defaults):
+H2 in memory (statement counts; about 12 minutes for every policy at the defaults):
 
 ```powershell
 ./gradlew :bench:run --args="--db h2"

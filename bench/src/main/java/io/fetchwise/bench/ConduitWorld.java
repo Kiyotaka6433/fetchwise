@@ -17,7 +17,7 @@ import javax.sql.DataSource;
  * over HTTP (for real password hashes and tokens); everything else is inserted with JDBC so seeding
  * neither takes long nor trains the predictors before the measured phases start.
  */
-final class World {
+final class ConduitWorld {
 
     static final int USERS = 60;
     static final int ARTICLES_PER_USER = 5;
@@ -41,7 +41,7 @@ final class World {
     final Zipf tagPopularity;
     final Zipf userPopularity;
 
-    World(long seed) {
+    ConduitWorld(long seed) {
         this.random = new Random(seed);
         for (int u = 0; u < USERS; u++) {
             usernames.add("user" + u);
@@ -172,38 +172,6 @@ final class World {
                 ps.executeBatch();
             }
             c.commit();
-        }
-    }
-
-    /** Zipf-distributed ranks 0..n-1 by inverse CDF over precomputed weights. */
-    static final class Zipf {
-        private final double[] cdf;
-
-        Zipf(int n, double s) {
-            cdf = new double[n];
-            double sum = 0;
-            for (int i = 0; i < n; i++) {
-                sum += 1 / Math.pow(i + 1, s);
-                cdf[i] = sum;
-            }
-            for (int i = 0; i < n; i++) {
-                cdf[i] /= sum;
-            }
-        }
-
-        int sample(Random random) {
-            double x = random.nextDouble();
-            int lo = 0;
-            int hi = cdf.length - 1;
-            while (lo < hi) {
-                int mid = (lo + hi) >>> 1;
-                if (cdf[mid] < x) {
-                    lo = mid + 1;
-                } else {
-                    hi = mid;
-                }
-            }
-            return lo;
         }
     }
 }

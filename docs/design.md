@@ -46,7 +46,7 @@ repository call ──► interceptor ──► real query ──► roots (enti
 
    "Loaded" does not say *who* loaded it. fetchwise's own prefetches initialize collections that other paths also reach. A user loaded as an article's favoriter may also be another article's author, so prefetching `userFavorited.followingUsers` made `author.followingUsers` look used, which got that prefetched in turn. Every collection and proxy a prefetch initialized is therefore kept in a per-session identity set. A label whose only evidence is one of those is skipped (`labelsSkipped` in the metrics) rather than counted as used.
 
-   "Used" also means *most* owners, not any owner: the path counts as used when it was loaded for at least half of the owners it had. The decision rule values a used path at about one lazy load per owner, and a path touched for one owner out of twenty cost one load. The first version labelled on any owner, and Conduit showed why that is wrong. On `POST /articles/{slug}/favorite` the signed-in user's own favourites are loaded by the app, and that user is also one of the article's favoriters. So `Article.userFavorited.articleFavorited` looked used and got chain-prefetched for every favoriter. Filling those `HashSet<Article>`s then called `Article.hashCode()`, which reads the lazy `author`, and fired one select per article. The request cost more than with no prefetch at all.
+   "Used" also means *most* owners, not any owner: the path counts as used when it was loaded for at least half of the owners it had. The decision rule values a used path at about one lazy load per owner, and a path touched for one owner out of twenty cost one load. The first version labelled on any owner, and Conduit showed why that is wrong. On `POST /articles/{slug}/favorite` the signed-in user's own favourites are loaded by the app, and that user is also one of the article's favoriters. So `Article.userFavorited.articleFavorited` looked used and got chain-prefetched for every favoriter. Filling those `HashSet<Article>`s then called `Article.hashCode()`, which reads the lazy `author`, and fired one select per article. On the first full H2 run, the endpoint-aware learners spent 23.6 statements per favourite, where the per-call-site counter spent 8.4 and LAZY 27.2.
 7. **Predictors** (selected with `fetchwise.mode`):
    - `OBSERVE`: label only, never prefetch.
    - `STATIC`: always prefetch a configured list of paths (the hand-written plan baseline).
@@ -64,7 +64,7 @@ repository call ──► interceptor ──► real query ──► roots (enti
   - LAZY + `default_batch_fetch_size=16`
   - STATIC (the paths the authors marked EAGER, prefetched on every `Article` result)
   - OBSERVE (labels only: the overhead baseline)
-  - LEARNED on top of `default_batch_fetch_size=16`
+  - COUNTING, COUNTING_ENDPOINT and LEARNED on top of `default_batch_fetch_size=16`
   - COUNTING
   - COUNTING_ENDPOINT
   - LEARNED

@@ -26,13 +26,22 @@ final class Client {
         this.base = "http://localhost:" + port;
     }
 
+    Response send(Request r) {
+        return send(r.method(), r.path(), r.body(), r.contentType(), r.token());
+    }
+
+    /** A JSON request. */
     Response send(String method, String path, String body, String token) {
+        return send(method, path, body, "application/json", token);
+    }
+
+    Response send(String method, String path, String body, String contentType, String token) {
         HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(base + path)).timeout(Duration.ofSeconds(60));
         if (token != null) {
             b.header("Authorization", "Token " + token);
         }
         if (body != null) {
-            b.header("Content-Type", "application/json");
+            b.header("Content-Type", contentType);
             b.method(method, HttpRequest.BodyPublishers.ofString(body));
         } else {
             b.method(method, HttpRequest.BodyPublishers.noBody());
