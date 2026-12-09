@@ -7,4 +7,4 @@ pluginManagement {
 
 rootProject.name = "fetchwise"
 
-include("starter", "bench")
+include("starter", "conduit", "bench")
