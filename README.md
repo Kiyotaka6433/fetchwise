@@ -1,0 +1,170 @@
+# fetchwise
+
+A Spring Boot starter that learns, per call site and per endpoint, which JPA associations a
+Spring Data repository call's results will actually use, and prefetches only those.
+
+Spring Data apps usually choose between two bad defaults. With LAZY everywhere, code that loops over
+results fires one query per entity (N+1). With EAGER or a hand-written join fetch, every call loads
+the association, including the many calls that never read it. fetchwise watches what each
+repository call's results end up using and prefetches those associations on later calls. It does
+this with no code changes: add the dependency, and every repository is covered.
+
+The idea is not new. AutoFetch (Ibrahim & Cook, ECOOP 2006) profiled Hibernate 3 queries the same
+way. fetchwise brings it to Hibernate 7 and Spring Boot 4, adds request context (endpoint, caller,
+parameters), and tests it against strong baselines on two real third-party apps.
+
+## Results
+
+Two apps written by other people, vendored with their associations switched to LAZY. Each runs
+under every policy against the same seeded data and the same 3000 warm-up and 3000 measured HTTP
+requests. Statement counts come from Hibernate's statistics with one request in flight, so they are
+exact. **Every policy returned byte-for-byte the same responses as LAZY** (checked per request).
+
+### Conduit (RealWorld API, JSON)
+
+| Policy | Statements / request | vs LAZY | Extra rows loaded vs LAZY |
+|---|---:|---:|---:|
+| EAGER (as shipped) | 26.22 | +25% | +8.6 |
+| LAZY | 20.98 | | |
+| `default_batch_fetch_size=16` | 4.78 | −77% | +4.7 |
+| fetchwise, per call site (AutoFetch-style counting) | 5.60 | −73% | +9.6 |
+| **fetchwise, per call site and endpoint** | **5.26** | **−75%** | **+0.0** |
+| fetchwise, learned model | 5.26 | −75% | +0.0 |
+| fetchwise per endpoint + batch size 16 | 4.28 | −80% | +4.4 |
+
+### PetClinic (server-rendered HTML)
+
+PETCLINIC_TABLE
+
+Full tables, per endpoint and over time: [`bench/results/`](bench/results/).
+
+### What the numbers say, honestly
+
+- **Batch fetching alone gets most of the way.** One Hibernate property cuts Conduit's statements by
+  77%. Any tool in this space has to be measured against that, not against plain LAZY.
+- **fetchwise gets about as far without over-fetching.** On Conduit, the endpoint-aware policies
+  load exactly the rows LAZY loads (+0.0) while cutting statements 75%. Batch fetching and EAGER
+  load rows nobody reads.
+- **Combined with batch fetching, fetchwise saves about 10% more statements** than batch fetching
+  alone on Conduit.
+- **The gain over AutoFetch-style counting comes from endpoint context, not from the model.** On
+  Conduit the learned model makes exactly the decisions the per-endpoint counter makes. The model
+  only matters when the same call site and endpoint behave differently depending on who calls it.
+  `ConditionalUsageTest` shows such a case: there, the counter prefetches for both callers and the
+  model only for the one that reads the association.
+
+So the claim is narrow: endpoint-aware counting matches batch fetching's statement savings without
+its over-fetching, and adds to it when combined. It is not "machine learning beats the baseline".
+
+## How it works
+
+```
+repository call ─► interceptor ─► real query ─► roots
+                       │                          ├─ which candidate paths are still lazy?
+                       │  call site, endpoint,    ├─ predict: will this path be used?
+                       │  params, N               └─ prefetch the ones worth it (id-IN join fetch)
+                       ▼
+             session end ─► label each path left lazy: did the app load it for most owners?
+                       └──► update the predictor
+```
+
+- **Hook.** A `BeanPostProcessor` adds an advice to every Spring Data repository proxy. Calls
+  with no session bound to the thread are skipped, since their results can't lazy-load later.
+- **Decision rule.** Prefetch when `p̂ · lazyQueries > 1 + (1 − p̂) · waste`, where `p̂` is a
+  *pessimistic* estimate (one standard error below the observed use rate). A wrong "don't prefetch"
+  corrects itself because the path keeps producing labels. A wrong "prefetch" stops producing them,
+  so the rule leans lazy.
+- **Chains.** A single owner never justifies a prefetch on its own, but an article page loads one
+  article, then its comments, then each comment's author. Depth-2 paths under a lazy parent are
+  decided as a chain and fetched together.
+- **Labels.** At Hibernate session end (so the view layer counts under open-in-view), each path
+  that was *not* prefetched is labelled used if the app loaded it for at least half its owners.
+  Values that fetchwise itself loaded are tracked per session and never count as evidence.
+- **Predictors.** `COUNTING` (per call site), `COUNTING_ENDPOINT` (per call site and endpoint), and
+  `LEARNED` (online logistic regression over hashed request features, AdaGrad, starting from the
+  same prior). 5% of calls explore, without prefetching, so prefetched paths keep getting labels.
+
+The full design, with the reasoning behind each rule, is in [`docs/design.md`](docs/design.md).
+
+## Things the benchmark caught
+
+Each of these looked fine in unit tests and broke on a real app.
+
+- **Labels contaminated by fetchwise's own prefetches.** A user prefetched as an article's
+  favoriter is also some article's author, so a prefetch made a different path look used, which got
+  that path prefetched in turn. Fix: remember every value a prefetch initialized, per session.
+- **Starvation on large fan-outs.** At 60 owners the break-even use rate is about 3%, and a
+  smoothed estimate stayed above it for dozens of "unused" labels. The first runs fetched four
+  times the rows LAZY did. Fix: decide on a lower confidence bound.
+- **"Used for one owner" is not "used".** On Conduit's favourite endpoint, the signed-in user's own
+  favourites were loaded by the app, and that user is one of the article's favoriters. So
+  `userFavorited.articleFavorited` looked used and was prefetched for every favoriter. Filling
+  those `HashSet`s called `Article.hashCode()`, which read a lazy author: 23.6 statements per
+  request where LAZY needed 27. Fix: a path counts as used only for most of its owners.
+- **Call sites in apps under a framework's namespace.** PetClinic lives in
+  `org.springframework.samples`, and a name-prefix rule treated its controllers as framework code,
+  so every call site lost its caller. Fix: use Spring Boot's own record of the application's
+  packages.
+- **Proxy-unsafe `equals` in the upstream apps.** Going LAZY exposed `equals` methods and a profile
+  lookup in Conduit that read fields straight off Hibernate proxies. These are real upstream bugs,
+  invisible while everything is EAGER (see [`conduit/README.md`](conduit/README.md)).
+
+## Overhead
+
+OVERHEAD
+
+## Limits
+
+- Single-column ids. `@ElementCollection` and collections of embeddables aren't prefetched.
+- The waste estimate counts queries, not rows or bytes.
+- Labels are about objects, not access paths: if the same collection is reached through another
+  call in the same request, both calls see it as used.
+- N+1 over *repository calls* is out of reach. PetClinic's pet form runs `findPetTypes()` once per
+  `<option>`, and no fetch plan can remove that.
+- Two apps are evidence, not proof.
+
+## Using it
+
+The starter isn't published to a repository yet. Inside this build, depend on the module:
+
+```kotlin
+dependencies {
+    implementation(project(":starter"))
+}
+```
+
+| Property | Default | Meaning |
+|---|---|---|
+| `fetchwise.enabled` | `true` | turn the starter off entirely |
+| `fetchwise.mode` | `LEARNED` | `OFF`, `OBSERVE`, `STATIC`, `COUNTING`, `COUNTING_ENDPOINT`, `LEARNED` |
+| `fetchwise.exploration` | `0.05` | share of calls that never prefetch, so labels keep coming |
+| `fetchwise.confidence` | `1.0` | standard errors subtracted from the use rate before deciding |
+| `fetchwise.min-observations` | `3` | labels needed before a path can be prefetched |
+| `fetchwise.max-depth` | `2` | association path depth considered |
+| `fetchwise.application-packages` | Boot's packages | where call sites are looked for |
+
+Given the results above, `COUNTING_ENDPOINT` with `hibernate.default_batch_fetch_size` set is the
+configuration to start from.
+
+## Building and running
+
+Requires JDK 25 or newer.
+
+```powershell
+./gradlew build
+```
+
+```powershell
+./gradlew :bench:run --args="--app conduit --db h2"
+```
+
+See [`bench/README.md`](bench/README.md) for PostgreSQL runs and options.
+
+## Layout
+
+| Module | What it is |
+|---|---|
+| `starter` | the Spring Boot starter |
+| `conduit` | [raeperd/realworld-springboot-java](https://github.com/raeperd/realworld-springboot-java) (MIT), vendored with LAZY mappings |
+| `petclinic` | [spring-projects/spring-petclinic](https://github.com/spring-projects/spring-petclinic) (Apache 2.0), vendored with LAZY mappings |
+| `bench` | runs either app under each policy and writes the results |
