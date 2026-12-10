@@ -35,6 +35,12 @@ compared with LAZY's at the same index, along with the status code. A
 policy that changed what the app returns would show up in the "Responses differing from LAZY"
 column.
 
+On PostgreSQL that column is not zero, under any policy, fetchwise or not. Two upstream queries
+don't fully define their row order: Conduit's favourites listings (`/articles/feed`,
+`/articles?favorited`) page with no `ORDER BY`, and PetClinic orders visits by date alone. Postgres
+is free to return those rows in a different order, or a different page, when anything about the
+query plan changes. Run with `BENCH_DUMP` to check a mismatch against the bodies.
+
 ## Policies
 
 Conduit:

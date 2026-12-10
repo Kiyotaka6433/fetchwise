@@ -18,9 +18,15 @@ parameters), and tests it against strong baselines on two real third-party apps.
 Two apps written by other people, vendored with their associations switched to LAZY. Each runs
 under every policy against the same seeded data and the same 3000 warm-up and 3000 measured HTTP
 requests. Statement counts come from Hibernate's statistics with one request in flight, so they are
-exact. **Every policy returned the same responses as LAZY**, checked per request: identical HTML
-for PetClinic, and identical JSON for Conduit once timestamps, tokens and array order are
+exact. **On H2, every policy returned the same responses as LAZY**, checked per request: identical
+HTML for PetClinic, and identical JSON for Conduit once timestamps, tokens and array order are
 normalised.
+
+On PostgreSQL a few responses differ under every policy, including the ones without fetchwise
+(`default_batch_fetch_size=16` alone differs most). The saved response bodies show why: the apps
+have queries whose row order isn't fully defined. Conduit pages through a user's favourites with
+no `ORDER BY`, so Postgres may return a different ten. PetClinic sorts visits by date only, so two
+visits on the same day can swap. No response had different content for the same rows.
 
 ### Conduit (RealWorld API, JSON)
 
