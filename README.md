@@ -58,6 +58,31 @@ It does so by loading 2.3 times the rows LAZY needs: every owner on a list page 
 pets' visits and types, which the page never shows. fetchwise with batching on gets within 4% of
 its statement count while loading about one extra row per request.
 
+### Latency on PostgreSQL
+
+Statement counts are what fetchwise controls. Latency is what users feel, and it is only meaningful
+over a real socket: PostgreSQL 16 in Docker on the same Windows machine, 3000 warm-up and 1500
+measured requests per policy, with a discarded priming run first so that no policy measures a cold
+JVM. LAZY and OBSERVE (same statements, plus fetchwise's bookkeeping) land within 0.3 ms of each
+other on both apps, which is the check that the comparison is fair.
+
+| Policy | Conduit p50 / p95 ms | PetClinic p50 / p95 ms |
+|---|---:|---:|
+| LAZY | 24.95 / 75.66 | 16.25 / 36.96 |
+| fetchwise, observe only | 24.80 / 74.69 | 15.98 / 36.18 |
+| EAGER (Conduit) / as shipped (PetClinic) | 19.04 / 94.96 | **7.65** / 28.99 |
+| `default_batch_fetch_size=16` | **10.55 / 15.84** | 10.43 / **27.52** |
+| fetchwise, per call site | 13.23 / 20.11 | 9.69 / 28.41 |
+| fetchwise, per endpoint | 11.48 / 18.28 | 9.78 / 28.36 |
+| fetchwise per endpoint + batch size 16 | 11.28 / 17.25 | 9.52 / 27.82 |
+
+Both fetchwise and batch fetching more than halve the median against LAZY. Fewer statements do not
+always mean faster pages, though. On Conduit, batch fetching alone is about 0.7 ms faster at the
+median than fetchwise on top of it, despite issuing 10% more statements. About 0.3 ms of that is fetchwise's own bookkeeping; the
+rest is not broken down yet. On
+PetClinic fetchwise with batching is 9% faster than batching alone. The hand-tuned plan is fastest
+there at the median, because its owner page needs one round trip fewer, and level at p95.
+
 Full tables, per endpoint and over time: [`bench/results/`](bench/results/).
 
 ### What the numbers say, honestly
@@ -80,6 +105,9 @@ Full tables, per endpoint and over time: [`bench/results/`](bench/results/).
   only matters when the same call site and endpoint behave differently depending on who calls it.
   `ConditionalUsageTest` shows such a case: there, the counter prefetches for both callers and the
   model only for the one that reads the association.
+
+- **On latency it is a wash against batch fetching.** Faster on PetClinic, slower on Conduit,
+  both by under a millisecond (table above).
 
 So the claim is narrow: endpoint-aware counting matches or beats batch fetching's statement
 savings with less over-fetching, adds 10 to 12% when combined with it, and gets close to a
@@ -151,8 +179,8 @@ a microsecond per frame here, and the first version walked the whole Tomcat and 
 whenever it found fewer than three application frames. Stopping at `DispatcherServlet` took the
 median from 442 µs to 271 µs in the short run. Caching the context per handler method is the obvious next step.
 
-Latency is only meaningful against a real database over a socket; see the PostgreSQL results in
-[`bench/results/`](bench/results/).
+On PostgreSQL, the OBSERVE runs put it at 166 µs (PetClinic) and 226 µs (Conduit) per request at
+the median.
 
 ## Limits
 
