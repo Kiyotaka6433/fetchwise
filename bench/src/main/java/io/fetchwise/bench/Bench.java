@@ -85,6 +85,28 @@ public final class Bench {
         System.out.println("\nwrote " + report.directory(out).toAbsolutePath());
     }
 
+    /**
+     * Analyzes the seeded tables once and turns autovacuum off for them. Otherwise Postgres
+     * re-analyzes partway through a run, on its own timer, and queries without a full ORDER BY can
+     * switch plans and return rows in a different order: slow policies saw that switch and fast ones
+     * finished before it, so both the response check and the latencies depended on run speed.
+     */
+    private static void freezeStatistics(javax.sql.DataSource dataSource) throws java.sql.SQLException {
+        try (java.sql.Connection c = dataSource.getConnection(); java.sql.Statement st = c.createStatement()) {
+            List<String> tables = new ArrayList<>();
+            try (java.sql.ResultSet rs = st.executeQuery(
+                    "select tablename from pg_tables where schemaname = current_schema()")) {
+                while (rs.next()) {
+                    tables.add(rs.getString(1));
+                }
+            }
+            for (String table : tables) {
+                st.execute("alter table \"" + table + "\" set (autovacuum_enabled = false)");
+            }
+            st.execute("analyze");
+        }
+    }
+
     private static Policy policy(Map<String, Policy> byName, String name) {
         Policy policy = byName.get(name.trim());
         if (policy == null) {
@@ -135,6 +157,9 @@ public final class Bench {
             Client client = new Client(port);
 
             App.RequestSource source = app.prepare(ctx, client, seed);
+            if (db.equals("postgres")) {
+                freezeStatistics(ctx.getBean(javax.sql.DataSource.class));
+            }
             List<Request> warm = source.next(warmup);
             List<Request> measured = source.next(measure);
 
