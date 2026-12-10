@@ -89,7 +89,8 @@ The run creates and drops one database per policy on that server.
 |---|---|---|
 | `--app` | `conduit` | `conduit` or `petclinic` |
 | `--db` | `h2` | `h2` or `postgres` |
-| `--policies` | all | comma-separated subset, e.g. `LAZY,BATCH16,LEARNED` |
+| `--policies` | all | comma-separated subset, run in the order given, e.g. `LAZY,BATCH16,LEARNED` |
+| `--prime` | | a policy to run first and discard, so no measured policy runs on a cold JVM |
 | `--warmup` | 3000 | requests before measuring |
 | `--measure` | 3000 | measured requests |
 | `--window` | 100 | learning-curve window |

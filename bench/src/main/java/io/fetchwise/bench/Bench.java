@@ -65,17 +65,32 @@ public final class Bench {
                 ? List.of(options.get("policies").split(","))
                 : app.policies().stream().map(Policy::name).toList();
 
+        Map<String, Policy> byName = new LinkedHashMap<>();
+        app.policies().forEach(p -> byName.put(p.name(), p));
+        // Every policy runs in this one JVM, so later policies inherit a warmer JIT. --prime runs one
+        // policy first and throws its numbers away, so the first measured policy isn't the cold one.
+        if (options.containsKey("prime")) {
+            Policy prime = policy(byName, options.get("prime"));
+            System.out.printf("%n== %s %s (%s): priming the JVM, results discarded%n", app.name(), prime.name(), db);
+            run(app, prime, db, options, seed, warmup, measure);
+        }
         List<Run> runs = new ArrayList<>();
-        for (Policy policy : app.policies()) {
-            if (!wanted.contains(policy.name())) {
-                continue;
-            }
+        for (String name : wanted) {
+            Policy policy = policy(byName, name);
             System.out.printf("%n== %s %s (%s): %s%n", app.name(), policy.name(), db, policy.description());
             runs.add(run(app, policy, db, options, seed, warmup, measure));
         }
         Report report = new Report(app, db, warmup, measure, window, seed, runs);
         report.write(out);
         System.out.println("\nwrote " + report.directory(out).toAbsolutePath());
+    }
+
+    private static Policy policy(Map<String, Policy> byName, String name) {
+        Policy policy = byName.get(name.trim());
+        if (policy == null) {
+            throw new IllegalArgumentException("unknown policy " + name + "; one of " + byName.keySet());
+        }
+        return policy;
     }
 
     private static Run run(App app, Policy policy, String db, Map<String, String> options, long seed, int warmup,
