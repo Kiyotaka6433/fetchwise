@@ -18,7 +18,9 @@ parameters), and tests it against strong baselines on two real third-party apps.
 Two apps written by other people, vendored with their associations switched to LAZY. Each runs
 under every policy against the same seeded data and the same 3000 warm-up and 3000 measured HTTP
 requests. Statement counts come from Hibernate's statistics with one request in flight, so they are
-exact. **Every policy returned byte-for-byte the same responses as LAZY** (checked per request).
+exact. **Every policy returned the same responses as LAZY**, checked per request: identical HTML
+for PetClinic, and identical JSON for Conduit once timestamps, tokens and array order are
+normalised.
 
 ### Conduit (RealWorld API, JSON)
 
@@ -111,7 +113,18 @@ Each of these looked fine in unit tests and broke on a real app.
 
 ## Overhead
 
-OVERHEAD
+fetchwise does its bookkeeping on the request thread: find the call site, check which paths are
+loaded, and label at session end. In `OBSERVE` mode (labels only, never prefetches) that costs
+about **270 µs per request** at the median on PetClinic (H2, in-process, 2000 requests), against
+page times of several milliseconds.
+
+Most of it is building the call context, and most of that was the stack walk. Walking costs about
+a microsecond per frame here, and the first version walked the whole Tomcat and Spring MVC stack
+whenever it found fewer than three application frames. Stopping at `DispatcherServlet` took the
+median from 442 µs to 271 µs. Caching the context per handler method is the obvious next step.
+
+Latency is only meaningful against a real database over a socket; see the PostgreSQL results in
+[`bench/results/`](bench/results/).
 
 ## Limits
 
