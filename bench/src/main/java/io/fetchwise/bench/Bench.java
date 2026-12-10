@@ -87,6 +87,7 @@ public final class Bench {
                 "--logging.level.sql=WARN",
                 "--spring.jpa.properties.hibernate.generate_statistics=true"));
         args.addAll(app.appArgs());
+        dumpPolicy = app.name() + "-" + db + "-" + policy.name();
         String database = "bench_" + app.name() + "_" + policy.name().toLowerCase();
         if (db.equals("postgres")) {
             String url = options.getOrDefault("pg-url", "jdbc:postgresql://localhost:55432/");
@@ -152,10 +153,27 @@ public final class Bench {
             Client.Response response = client.send(r);
             long s1 = stats.getPrepareStatementCount();
             long l1 = stats.getEntityLoadCount() + stats.getCollectionLoadCount();
+            if (digest && DUMP != null) {
+                dump(phase, i, response.body());
+            }
             samples.add(new Sample(i, phase, r.group(), r.path(), r.token() != null, response.status(), s1 - s0,
                     l1 - l0, response.nanos(), metrics.snapshot().overheadNanos() - o0, digest ? Canonical.digest(response.body()) : ""));
         }
         return samples;
+    }
+
+    /** Set BENCH_DUMP to a directory to keep every measured response body, for finding a mismatch. */
+    private static final String DUMP = System.getenv("BENCH_DUMP");
+    private static String dumpPolicy = "";
+
+    private static void dump(String phase, int index, String body) {
+        try {
+            java.nio.file.Path dir = java.nio.file.Path.of(DUMP, dumpPolicy);
+            java.nio.file.Files.createDirectories(dir);
+            java.nio.file.Files.writeString(dir.resolve(phase + "-" + index + ".txt"), body);
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
     }
 
     private static Map<String, String> parse(String[] args) {

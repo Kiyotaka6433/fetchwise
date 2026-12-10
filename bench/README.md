@@ -97,6 +97,9 @@ The run creates and drops one database per policy on that server.
 | `--out` | `bench/results` | results directory |
 | `--set` | | extra app properties for every policy, `"k=v;k2=v2"` |
 
+`BENCH_DUMP=<dir>` keeps every measured response body as `<dir>/<app>-<db>-<policy>/measure-<n>.txt`,
+for explaining a mismatch.
+
 `BENCH_JVM_ARGS` adds JVM flags to the run, e.g. a flight recording:
 `BENCH_JVM_ARGS="-XX:StartFlightRecording=filename=build/bench.jfr"`.
 
