@@ -149,15 +149,16 @@ dependencies {
 | Property | Default | Meaning |
 |---|---|---|
 | `fetchwise.enabled` | `true` | turn the starter off entirely |
-| `fetchwise.mode` | `LEARNED` | `OFF`, `OBSERVE`, `STATIC`, `COUNTING`, `COUNTING_ENDPOINT`, `LEARNED` |
+| `fetchwise.mode` | `COUNTING_ENDPOINT` | `OFF`, `OBSERVE`, `STATIC`, `COUNTING`, `COUNTING_ENDPOINT`, `LEARNED` |
 | `fetchwise.exploration` | `0.05` | share of calls that never prefetch, so labels keep coming |
 | `fetchwise.confidence` | `1.0` | standard errors subtracted from the use rate before deciding |
 | `fetchwise.min-observations` | `3` | labels needed before a path can be prefetched |
 | `fetchwise.max-depth` | `2` | association path depth considered |
 | `fetchwise.application-packages` | Boot's packages | where call sites are looked for |
 
-Given the results above, `COUNTING_ENDPOINT` with `hibernate.default_batch_fetch_size` set is the
-configuration to start from.
+The default mode is the per-endpoint counter, because on both apps it saved as much as the
+learned model. Set `hibernate.default_batch_fetch_size` as well: fetchwise reads it and only
+prefetches where batching alone would still cost more.
 
 ## Building and running
 

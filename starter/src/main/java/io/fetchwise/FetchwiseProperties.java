@@ -8,8 +8,11 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties("fetchwise")
 public class FetchwiseProperties {
 
-    /** Which policy decides prefetches. */
-    private Mode mode = Mode.LEARNED;
+    /**
+     * Which policy decides prefetches. The default is the per-endpoint counter: on both benchmark
+     * apps it made the same savings as the learned model with less to go wrong.
+     */
+    private Mode mode = Mode.COUNTING_ENDPOINT;
 
     /** Fraction of calls that skip prefetching so prefetched paths keep getting labels. */
     private double exploration = 0.05;
