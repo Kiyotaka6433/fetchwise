@@ -136,8 +136,9 @@ Each of these looked fine in unit tests and broke on a real app.
 
 fetchwise does its bookkeeping on the request thread: find the call site, check which paths are
 loaded, and label at session end. In `OBSERVE` mode (labels only, never prefetches) that costs
-about **155 µs per request** at the median on PetClinic, after 3000 warm-up requests (H2,
-in-process; 270 µs in a shorter 500-request warm-up). Pages take several milliseconds.
+about **155 µs per request** at the median on PetClinic and **250 µs** on Conduit, after 3000
+warm-up requests (H2, in-process). Conduit's requests label about 2.6 times as many paths. A page
+takes a few milliseconds.
 
 Most of it is building the call context, and most of that was the stack walk. Walking costs about
 a microsecond per frame here, and the first version walked the whole Tomcat and Spring MVC stack
