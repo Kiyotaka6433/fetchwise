@@ -35,11 +35,14 @@ compared with LAZY's at the same index, along with the status code. A
 policy that changed what the app returns would show up in the "Responses differing from LAZY"
 column.
 
-On PostgreSQL that column is not zero, under any policy, fetchwise or not. Two upstream queries
-don't fully define their row order: Conduit's favourites listings (`/articles/feed`,
-`/articles?favorited`) page with no `ORDER BY`, and PetClinic orders visits by date alone. Postgres
-is free to return those rows in a different order, or a different page, when anything about the
-query plan changes. Run with `BENCH_DUMP` to check a mismatch against the bodies.
+Two upstream queries don't fully define their row order: Conduit's favourites listings
+(`/articles/feed`, `/articles?favorited`) page with no `ORDER BY`, and PetClinic orders visits by
+date alone. On PostgreSQL their order follows the query plan. Left alone, autovacuum re-analyzes
+the tables partway through a run and the plan can switch, so slow policies (which run long enough
+to see it) and fast ones returned different pages: up to 158 of 1500 Conduit responses differed,
+under policies without fetchwise as much as with it. So on PostgreSQL the bench analyzes once after
+seeding and turns autovacuum off for the run's tables. Run with `BENCH_DUMP` to check any mismatch
+against the bodies.
 
 ## Policies
 

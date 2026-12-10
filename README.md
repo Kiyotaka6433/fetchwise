@@ -174,10 +174,11 @@ about **155 µs per request** at the median on PetClinic and **250 µs** on Cond
 warm-up requests (H2, in-process). Conduit's requests label about 2.6 times as many paths. A page
 takes a few milliseconds.
 
-Most of it is building the call context, and most of that was the stack walk. Walking costs about
-a microsecond per frame here, and the first version walked the whole Tomcat and Spring MVC stack
-whenever it found fewer than three application frames. Stopping at `DispatcherServlet` took the
-median from 442 µs to 271 µs in the short run. Caching the context per handler method is the obvious next step.
+Timing each step inside a real run showed that most of it is building the call context: finding
+the calling frames and reading the request. Two changes brought PetClinic's median down in a short
+500-request run. Stopping the stack walk at `DispatcherServlet` took it from 442 µs to 302 µs, and
+recognising PetClinic's own packages, which also fixed its call sites, took it to 271 µs. Caching
+the context per handler method is the obvious next step.
 
 On PostgreSQL, the OBSERVE runs put it at 166 µs (PetClinic) and 226 µs (Conduit) per request at
 the median.
