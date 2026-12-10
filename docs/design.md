@@ -93,6 +93,6 @@ repository call ──► interceptor ──► real query ──► roots (enti
 - Labels are about objects, not access paths. If the app reaches the same comment collection through a different call in the same request, the label for this call still says "used". Requiring most owners and the confidence bound keep rare cases like this from causing prefetches, but neither can tell them apart.
 - A prefetch's cost is estimated as its own queries. Anything the loaded objects do while they are being put into collections is not counted: an entity whose `hashCode` reads a lazy association triggers that load when it goes into a `HashSet`. The benchmark's statement counts include these loads. The internal "prefetch statements" metric does not.
 - N+1 over repository calls, rather than over associations, is out of reach. PetClinic's pet form runs `findPetTypes()` once per `<option>` (Thymeleaf asks the formatter whether each option is selected), and no fetch plan can remove that.
-- The call context is rebuilt on every repository call, and that is most of the ~270 µs per request that labelling costs. It could be cached per handler method.
+- The call context is rebuilt on every repository call, and that is most of the 150 to 270 µs per request that labelling costs. It could be cached per handler method.
 - The chain fan-out `m` is a mean per call site. A call site whose fan-out varies widely gets one average decision.
 - Results on two real apps are evidence, not proof.

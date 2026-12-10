@@ -36,27 +36,48 @@ normalised.
 
 ### PetClinic (server-rendered HTML)
 
-PETCLINIC_TABLE
+| Policy | Statements / request | vs LAZY | Extra rows loaded vs LAZY |
+|---|---:|---:|---:|
+| EAGER mappings, no batching | 8.77 | +48% | +22.7 |
+| **As shipped** (EAGER + `default_batch_fetch_size=16`) | **3.16** | **−47%** | **+22.7** |
+| LAZY | 5.92 | | |
+| `default_batch_fetch_size=16` | 3.70 | −37% | +1.2 |
+| fetchwise, per call site (AutoFetch-style counting) | 3.43 | −42% | +0.9 |
+| **fetchwise, per call site and endpoint** | **3.34** | **−44%** | **+0.8** |
+| fetchwise, learned model | 3.34 | −44% | +0.8 |
+| fetchwise per endpoint + batch size 16 | 3.27 | −45% | +1.2 |
+
+PetClinic's authors already tuned its fetching by hand, and that plan issues the fewest statements.
+It does so by loading 2.3 times the rows LAZY needs: every owner on a list page comes with all its
+pets' visits and types, which the page never shows. fetchwise with batching on gets within 4% of
+its statement count while loading about one extra row per request.
 
 Full tables, per endpoint and over time: [`bench/results/`](bench/results/).
 
 ### What the numbers say, honestly
 
-- **Batch fetching alone gets most of the way.** One Hibernate property cuts Conduit's statements by
-  77%. Any tool in this space has to be measured against that, not against plain LAZY.
-- **fetchwise gets about as far without over-fetching.** On Conduit, the endpoint-aware policies
-  load exactly the rows LAZY loads (+0.0) while cutting statements 75%. Batch fetching and EAGER
-  load rows nobody reads.
-- **Combined with batch fetching, fetchwise saves about 10% more statements** than batch fetching
-  alone on Conduit.
-- **The gain over AutoFetch-style counting comes from endpoint context, not from the model.** On
-  Conduit the learned model makes exactly the decisions the per-endpoint counter makes. The model
+- **Batch fetching alone gets most of the way.** One Hibernate property cuts statements by 77% on
+  Conduit and 37% on PetClinic. Any tool in this space has to be measured against that, not
+  against plain LAZY.
+- **fetchwise gets about as far without over-fetching.** On Conduit the endpoint-aware policies
+  load exactly the rows LAZY loads while cutting statements 75%. On PetClinic they beat batch
+  fetching (3.34 against 3.70) and come close to the hand-tuned plan with under a twentieth of
+  its extra rows.
+- **Combined with batch fetching, fetchwise saves 10 to 12% more statements** than batch fetching
+  alone (Conduit 4.28 against 4.78, PetClinic 3.27 against 3.70).
+- **It does not beat a good hand-written plan on statements.** PetClinic's owner page costs 3
+  statements with fetchwise and 2 as shipped, because an EAGER join loads owner and pets in one
+  query, while fetchwise prefetches after the root query returns. The hand-written plan pays for
+  that on the edit pages, which load pets and visits they never show.
+- **The gain over AutoFetch-style counting comes from endpoint context, not from the model.** The
+  learned model and the per-endpoint counter end up with the same statement counts on both apps. The model
   only matters when the same call site and endpoint behave differently depending on who calls it.
   `ConditionalUsageTest` shows such a case: there, the counter prefetches for both callers and the
   model only for the one that reads the association.
 
-So the claim is narrow: endpoint-aware counting matches batch fetching's statement savings without
-its over-fetching, and adds to it when combined. It is not "machine learning beats the baseline".
+So the claim is narrow: endpoint-aware counting matches or beats batch fetching's statement
+savings with less over-fetching, adds 10 to 12% when combined with it, and gets close to a
+hand-tuned plan without hand-tuning. It is not "machine learning beats the baseline".
 
 ## How it works
 
@@ -115,13 +136,13 @@ Each of these looked fine in unit tests and broke on a real app.
 
 fetchwise does its bookkeeping on the request thread: find the call site, check which paths are
 loaded, and label at session end. In `OBSERVE` mode (labels only, never prefetches) that costs
-about **270 µs per request** at the median on PetClinic (H2, in-process, 2000 requests), against
-page times of several milliseconds.
+about **155 µs per request** at the median on PetClinic, after 3000 warm-up requests (H2,
+in-process; 270 µs in a shorter 500-request warm-up). Pages take several milliseconds.
 
 Most of it is building the call context, and most of that was the stack walk. Walking costs about
 a microsecond per frame here, and the first version walked the whole Tomcat and Spring MVC stack
 whenever it found fewer than three application frames. Stopping at `DispatcherServlet` took the
-median from 442 µs to 271 µs. Caching the context per handler method is the obvious next step.
+median from 442 µs to 271 µs in the short run. Caching the context per handler method is the obvious next step.
 
 Latency is only meaningful against a real database over a socket; see the PostgreSQL results in
 [`bench/results/`](bench/results/).
