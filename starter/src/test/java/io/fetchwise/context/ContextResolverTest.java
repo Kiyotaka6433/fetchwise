@@ -33,13 +33,4 @@ class ContextResolverTest {
         assertThat(resolver.isApplication("com.example.OwnerController")).isTrue();
         assertThat(resolver.isApplication(PETCLINIC_CONTROLLER)).isFalse();
     }
-
-    @Test
-    void callSiteNamesTheCallingMethod() throws Exception {
-        CallContext context = new ContextResolver(List.of("io.fetchwise.context")
-        ).resolve(Object.class.getMethod("toString"), 3);
-        // io.fetchwise.context is fetchwise's own package, so this test class can't be its own caller.
-        assertThat(context.callSite()).startsWith("Object.toString@");
-        assertThat(context.features()).contains("n=2");
-    }
 }

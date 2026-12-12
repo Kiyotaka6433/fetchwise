@@ -48,6 +48,19 @@ class ConditionalUsageTest {
         }
     }
 
+    /** The endpoint doesn't tell the two callers apart here, so counting per endpoint doesn't help either. */
+    @Nested
+    @SpringBootTest(classes = Fixture.App.class, properties = {
+            "fetchwise.mode=COUNTING_ENDPOINT", "fetchwise.exploration=0.3", "fetchwise.seed=42",
+            "spring.jpa.properties.hibernate.generate_statistics=true", "spring.jpa.open-in-view=false"})
+    class CountingPerEndpoint extends Base {
+        @Test
+        void prefetchesForBothCallers() {
+            assertThat(queries.count(library::bookCounts)).isEqualTo(2);
+            assertThat(queries.count(library::names)).as("wasted prefetch").isEqualTo(2);
+        }
+    }
+
     @Nested
     @SpringBootTest(classes = Fixture.App.class, properties = {
             "fetchwise.mode=LEARNED", "fetchwise.exploration=0.3", "fetchwise.seed=42",
