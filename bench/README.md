@@ -30,10 +30,10 @@ vets. In both, the sequence depends only on `--seed`, never on responses, so eve
 the same requests.
 
 **Correctness check.** Each measured response is digested after removing timestamps and tokens
-and sorting arrays (`Canonical.java`). PetClinic's HTML is digested as it is, since nothing in it varies between runs. Each digest is
-compared with LAZY's at the same index, along with the status code. A
-policy that changed what the app returns would show up in the "Responses differing from LAZY"
-column.
+and sorting arrays (`Canonical.java`). PetClinic's HTML is digested as it is, line order
+included. Each digest is compared with LAZY's at the same index, along with the status
+code. A policy that changed what the app returns would show up in the "Responses differing from
+LAZY" column.
 
 Two upstream queries don't fully define their row order: Conduit's favourites listings
 (`/articles/feed`, `/articles?favorited`) page with no `ORDER BY`, and PetClinic orders visits by
@@ -41,7 +41,8 @@ date alone. On PostgreSQL their order follows the query plan. Left alone, autova
 the tables partway through a run and the plan can switch, so slow policies (which run long enough
 to see it) and fast ones returned different pages: up to 158 of 1500 Conduit responses differed,
 under policies without fetchwise as much as with it. So on PostgreSQL the bench analyzes once after
-seeding and turns autovacuum off for the run's tables. Run with `BENCH_DUMP` to check any mismatch
+seeding and turns autovacuum off for the run's tables. That brought Conduit to zero. PetClinic can
+still show a few responses where two visits on the same day swap places. Run with `BENCH_DUMP` to check any mismatch
 against the bodies.
 
 ## Policies
@@ -63,7 +64,8 @@ Conduit:
 | `LEARNED_BATCH16` | `LEARNED` on top of batch size 16 |
 
 PetClinic has the same policies, plus `SHIPPED`: upstream's EAGER mappings together with upstream's
-own `default_batch_fetch_size=16`, which is exactly how the app ships. `EAGER` there is the EAGER
+own `default_batch_fetch_size=16`, which is how the app ships, except that the bench keeps
+open-in-view on for every policy. `EAGER` there is the EAGER
 mappings without the batch size. `STATIC` prefetches `Owner.pets`, `Owner.pets.visits`,
 `Owner.pets.type`, `Pet.visits`, `Pet.type` and `Vet.specialties`.
 
@@ -86,11 +88,19 @@ PostgreSQL 14+ works; for example:
 docker run -d --name fetchwise-pg -e POSTGRES_PASSWORD=bench -p 55432:5432 postgres:16
 ```
 
+The committed PostgreSQL results come from these two commands. `--prime` runs one policy first and
+throws it away, so that no measured policy pays for a cold JVM:
+
 ```powershell
-./gradlew :bench:run --args="--app conduit --db postgres --pg-url jdbc:postgresql://localhost:55432/ --pg-user postgres --pg-password bench"
+./gradlew :bench:run --args="--app conduit --db postgres --pg-password bench --measure 1500 --prime COUNTING --policies LAZY,OBSERVE,COUNTING_ENDPOINT,BATCH16,COUNTING_ENDPOINT_BATCH16,COUNTING,EAGER"
 ```
 
-The run creates and drops one database per policy on that server.
+```powershell
+./gradlew :bench:run --args="--app petclinic --db postgres --pg-password bench --measure 1500 --prime COUNTING --policies LAZY,OBSERVE,COUNTING_ENDPOINT,BATCH16,COUNTING_ENDPOINT_BATCH16,COUNTING,SHIPPED"
+```
+
+The server defaults to `jdbc:postgresql://localhost:55432/` and user `postgres`; `--pg-url` and
+`--pg-user` change that. The run creates and drops one database per policy on that server.
 
 ### Options
 

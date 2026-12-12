@@ -26,8 +26,8 @@ The `petclinic:` commit makes these changes. Each code patch carries a comment.
    EAGER again. `PetClinicOrmEagerMappingTest` in `bench` checks the fetch timing Hibernate resolves
    for each, with and without the file.
 3. **The batch size moved to the benchmark.** Upstream sets `default_batch_fetch_size=16`. Here the
-   policies set it, so the benchmark can run EAGER with and without it. `SHIPPED` is the app
-   exactly as upstream configures it.
+   policies set it, so the benchmark can run EAGER with and without it. `SHIPPED` is
+   upstream's fetch configuration; only open-in-view differs (next point).
 4. **Open-in-view is on.** Upstream turned it off, which is fine while everything is EAGER. With
    LAZY mappings the Thymeleaf views read `owner.pets` and `pet.visits` while rendering, so the
    session has to stay open.
