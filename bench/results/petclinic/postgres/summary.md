@@ -6,13 +6,13 @@ PetClinic, 400 generated owners with 1-4 pets each and 0-6 visits per pet, on to
 
 | Policy | Statements / request | vs LAZY | Rows loaded / request | Extra rows vs LAZY | p50 ms | p95 ms | Responses differing from LAZY |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| LAZY | 5.94 | +0% | 16.9 | +0.0 | 19.25 | 55.24 | 0 |
-| OBSERVE | 5.94 | +0% | 16.9 | +0.0 | 19.02 | 55.20 | 0 |
-| COUNTING_ENDPOINT | 3.38 | -43% | 17.5 | +0.7 | 12.19 | 45.80 | 1 |
-| BATCH16 | 3.73 | -37% | 18.0 | +1.1 | 12.82 | 44.87 | 5 |
-| COUNTING_ENDPOINT_BATCH16 | 3.30 | -44% | 18.0 | +1.1 | 11.92 | 45.38 | 5 |
-| COUNTING | 3.46 | -42% | 17.8 | +0.9 | 12.06 | 44.99 | 1 |
-| SHIPPED | 3.19 | -46% | 38.9 | +22.0 | 9.29 | 45.92 | 5 |
+| LAZY | 5.94 | +0% | 16.9 | +0.0 | 24.37 | 68.73 | 0 |
+| OBSERVE | 5.94 | +0% | 16.9 | +0.0 | 26.47 | 79.76 | 0 |
+| COUNTING_ENDPOINT | 3.38 | -43% | 17.5 | +0.7 | 16.04 | 56.86 | 1 |
+| BATCH16 | 3.73 | -37% | 18.0 | +1.1 | 17.28 | 55.20 | 5 |
+| COUNTING_ENDPOINT_BATCH16 | 3.30 | -44% | 18.0 | +1.1 | 14.94 | 51.55 | 5 |
+| COUNTING | 3.46 | -42% | 17.8 | +0.9 | 15.45 | 51.90 | 1 |
+| SHIPPED | 3.19 | -46% | 38.9 | +22.0 | 13.64 | 52.30 | 5 |
 
 ## Statements per request by endpoint (measured phase)
 
@@ -23,7 +23,7 @@ PetClinic, 400 generated owners with 1-4 pets each and 0-6 visits per pet, on to
 | `GET /owners/{id}` | 530 | 6.82 | 6.82 | 3.01 | 4.00 | 3.00 | 3.21 | 2.00 |
 | `GET /owners/{id}/edit` | 97 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 2.00 |
 | `GET /owners/{id}/pets/new` | 58 | 9.00 | 9.00 | 9.00 | 9.00 | 9.00 | 9.00 | 9.00 |
-| `GET /owners/{id}/pets/{petId}/edit` | 73 | 8.00 | 8.00 | 8.01 | 8.00 | 8.00 | 8.01 | 8.00 |
+| `GET /owners/{id}/pets/{petId}/edit` | 73 | 8.00 | 8.00 | 8.00 | 8.00 | 8.00 | 8.00 | 8.00 |
 | `GET /owners/{id}/pets/{petId}/visits/new` | 120 | 4.00 | 4.00 | 3.08 | 4.00 | 3.08 | 3.18 | 2.00 |
 | `POST /owners/{id}/pets/{petId}/visits/new` | 80 | 5.00 | 5.00 | 5.00 | 5.00 | 5.00 | 5.00 | 4.00 |
 | `GET /vets.html` | 66 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 |
@@ -32,24 +32,24 @@ PetClinic, 400 generated owners with 1-4 pets each and 0-6 visits per pet, on to
 
 | Policy | Tracked calls | Explored | Paths prefetched | Prefetch statements | Labels | Overhead µs / tracked call (mean) | Overhead µs / request (median, p95) | Errors |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| OBSERVE | 2114 | 114 | 0 | 0 | 6168 | 132.1 | 171, 334 | 0 |
-| COUNTING_ENDPOINT | 2114 | 114 | 1679 | 1679 | 2203 | 168.8 | 210, 359 | 0 |
-| COUNTING_ENDPOINT_BATCH16 | 2114 | 114 | 765 | 765 | 3451 | 162.4 | 210, 353 | 0 |
-| COUNTING | 2114 | 114 | 1689 | 1689 | 2148 | 143.7 | 193, 342 | 0 |
+| OBSERVE | 2114 | 114 | 0 | 0 | 6095 | 187.6 | 234, 435 | 0 |
+| COUNTING_ENDPOINT | 2114 | 114 | 1678 | 1678 | 2202 | 191.5 | 259, 413 | 0 |
+| COUNTING_ENDPOINT_BATCH16 | 2114 | 114 | 765 | 765 | 3448 | 189.0 | 243, 405 | 0 |
+| COUNTING | 2114 | 114 | 1688 | 1688 | 2147 | 171.6 | 234, 392 | 0 |
 
 ## Learning curve (statements per request, windows of 100)
 
 | Requests seen | LAZY | COUNTING_ENDPOINT | BATCH16 | COUNTING_ENDPOINT_BATCH16 | COUNTING |
 |---:|---:|---:|---:|---:|---:|
-| 0 | 6.01 | 4.08 | 3.90 | 3.66 | 4.00 |
+| 0 | 6.01 | 4.09 | 3.90 | 3.66 | 4.00 |
 | 100 | 6.01 | 3.11 | 3.59 | 3.10 | 3.17 |
-| 200 | 6.03 | 3.46 | 3.89 | 3.40 | 3.69 |
-| 300 | 5.98 | 3.56 | 3.98 | 3.51 | 3.62 |
+| 200 | 6.03 | 3.47 | 3.89 | 3.40 | 3.69 |
+| 300 | 5.98 | 3.55 | 3.98 | 3.51 | 3.61 |
 | 400 | 6.10 | 3.66 | 4.11 | 3.66 | 3.93 |
 | 500 | 6.16 | 3.33 | 3.75 | 3.29 | 3.58 |
 | 600 | 5.93 | 3.04 | 3.47 | 3.04 | 3.32 |
 | 700 | 5.78 | 3.38 | 3.73 | 3.34 | 3.85 |
-| 800 | 5.55 | 3.32 | 3.62 | 3.22 | 3.51 |
+| 800 | 5.55 | 3.26 | 3.62 | 3.22 | 3.51 |
 | 900 | 5.90 | 3.15 | 3.64 | 3.11 | 3.30 |
 | 1000 | 6.11 | 3.43 | 3.81 | 3.38 | 3.60 |
 | 1500 | 5.89 | 3.20 | 3.44 | 3.08 | 3.34 |
