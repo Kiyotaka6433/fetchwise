@@ -71,7 +71,8 @@ mappings without the batch size. `STATIC` prefetches `Owner.pets`, `Owner.pets.v
 
 ## Running it
 
-H2 in memory (statement counts; roughly 10 to 15 minutes per app for every policy at the defaults):
+H2 in memory (statement counts). Every policy at the defaults took about 6 minutes for Conduit and 13
+for PetClinic on a laptop:
 
 ```powershell
 ./gradlew :bench:run --args="--app conduit --db h2"

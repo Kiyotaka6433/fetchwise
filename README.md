@@ -35,9 +35,9 @@ visits on the same day can swap. No response had different content for the same 
 | EAGER (as shipped) | 26.22 | +25% | +8.6 |
 | LAZY | 20.98 | | |
 | `default_batch_fetch_size=16` | 4.78 | −77% | +4.7 |
-| fetchwise, per call site (AutoFetch-style counting) | 5.60 | −73% | +9.6 |
-| **fetchwise, per call site and endpoint** | **5.26** | **−75%** | **+0.0** |
-| fetchwise, learned model | 5.26 | −75% | +0.0 |
+| fetchwise, per call site (AutoFetch-style counting) | 5.57 | −73% | +9.6 |
+| **fetchwise, per call site and endpoint** | **5.23** | **−75%** | **+0.0** |
+| fetchwise, learned model | 5.23 | −75% | +0.0 |
 | fetchwise per endpoint + batch size 16 | 4.28 | −80% | +4.4 |
 
 ### PetClinic (server-rendered HTML)
@@ -105,12 +105,11 @@ Full tables, per endpoint and over time: [`bench/results/`](bench/results/).
   only matters when the same call site and endpoint behave differently depending on who calls it.
   `ConditionalUsageTest` shows such a case: there, the counter prefetches for both callers and the
   model only for the one that reads the association.
-
 - **On latency it is a wash against batch fetching.** Faster on PetClinic, slower on Conduit,
   both by under a millisecond (table above).
 
-So the claim is narrow: endpoint-aware counting matches or beats batch fetching's statement
-savings with less over-fetching, adds 10 to 12% when combined with it, and gets close to a
+So the claim is narrow: endpoint-aware counting comes close to batch fetching's statement savings on
+one app and beats them on the other, with less over-fetching, adds 10 to 12% when combined with it, and gets close to a
 hand-tuned plan without hand-tuning. It is not "machine learning beats the baseline".
 
 ## How it works
@@ -157,7 +156,8 @@ Each of these looked fine in unit tests and broke on a real app.
   favourites were loaded by the app, and that user is one of the article's favoriters. So
   `userFavorited.articleFavorited` looked used and was prefetched for every favoriter. Filling
   those `HashSet`s called `Article.hashCode()`, which read a lazy author: 23.6 statements per
-  request where LAZY needed 27. Fix: a path counts as used only for most of its owners.
+  request, where counting per call site needed 8.4 and LAZY 27. Fix: a path counts as used only
+  when the app loads it for at least half of its owners.
 - **Call sites in apps under a framework's namespace.** PetClinic lives in
   `org.springframework.samples`, and a name-prefix rule treated its controllers as framework code,
   so every call site lost its caller. Fix: use Spring Boot's own record of the application's
@@ -170,13 +170,14 @@ Each of these looked fine in unit tests and broke on a real app.
 
 fetchwise does its bookkeeping on the request thread: find the call site, check which paths are
 loaded, and label at session end. In `OBSERVE` mode (labels only, never prefetches) that costs
-about **155 µs per request** at the median on PetClinic and **250 µs** on Conduit, after 3000
-warm-up requests (H2, in-process). Conduit's requests label about 2.6 times as many paths. A page
+about **190 µs per request** at the median on PetClinic and **280 µs** on Conduit, after 3000
+warm-up requests (H2, in-process). Conduit's requests label about 2.7 times as many paths. A page
 takes a few milliseconds.
 
 Timing each step inside a real run showed that most of it is building the call context: finding
 the calling frames and reading the request. Two changes brought PetClinic's median down in a short
-500-request run. Stopping the stack walk at `DispatcherServlet` took it from 442 µs to 302 µs, and
+500-request run (measured before session-end labelling was counted, so not comparable with the
+figures above). Stopping the stack walk at `DispatcherServlet` took it from 442 µs to 302 µs, and
 recognising PetClinic's own packages, which also fixed its call sites, took it to 271 µs. Caching
 the context per handler method is the obvious next step.
 
@@ -185,6 +186,10 @@ the median.
 
 ## Limits
 
+- One `EntityManagerFactory`, or a primary one. With several and no primary, fetchwise stays off.
+- A prefetch reads the association right after the repository call, as EAGER would. If the app then
+  writes rows of that association without updating the in-memory collection, lazy loading would see
+  them and the prefetched collection doesn't.
 - Single-column ids. `@ElementCollection` and collections of embeddables aren't prefetched.
 - The waste estimate counts queries, not rows or bytes.
 - Labels are about objects, not access paths: if the same collection is reached through another
