@@ -22,11 +22,10 @@ exact. **On H2, every policy returned the same responses as LAZY**, checked per 
 HTML for PetClinic, and identical JSON for Conduit once timestamps, tokens and array order are
 normalised.
 
-On PostgreSQL a few responses differ under every policy, including the ones without fetchwise
-(`default_batch_fetch_size=16` alone differs most). The saved response bodies show why: the apps
-have queries whose row order isn't fully defined. Conduit pages through a user's favourites with
-no `ORDER BY`, so Postgres may return a different ten. PetClinic sorts visits by date only, so two
-visits on the same day can swap. No response had different content for the same rows.
+On PostgreSQL, Conduit's responses also match under every policy. PetClinic's match except for one
+owner's page, where two visits fall on the same day. PetClinic sorts visits by date only, so those
+two lines can swap. That happened in at most 5 of 1500 responses, with and without
+fetchwise, and the saved pages contain the same lines.
 
 ### Conduit (RealWorld API, JSON)
 
@@ -108,9 +107,10 @@ Full tables, per endpoint and over time: [`bench/results/`](bench/results/).
 - **On latency it is a wash against batch fetching.** Faster on PetClinic, slower on Conduit,
   both by under a millisecond (table above).
 
-So the claim is narrow: endpoint-aware counting comes close to batch fetching's statement savings on
-one app and beats them on the other, with less over-fetching, adds 10 to 12% when combined with it, and gets close to a
-hand-tuned plan without hand-tuning. It is not "machine learning beats the baseline".
+So the claim is narrow. On statements, endpoint-aware counting comes close to batch fetching on one
+app and beats it on the other, with less over-fetching on both. Combined with batch fetching it
+saves another 10 to 12%, and it gets close to a hand-tuned plan without hand-tuning. It is not
+"machine learning beats the baseline".
 
 ## How it works
 
