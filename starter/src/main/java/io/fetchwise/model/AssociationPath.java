@@ -6,8 +6,11 @@ import java.lang.reflect.Member;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.hibernate.Hibernate;
 import org.hibernate.proxy.HibernateProxy;
 
@@ -123,6 +126,22 @@ public final class AssociationPath {
             parent.collectTargets(o, out);
         }
         return out;
+    }
+
+    /**
+     * How many loads Hibernate would run to walk this path for these owners one at a time: one per
+     * owner for a collection, but one per distinct target for a to-one, because owners that share a
+     * target share its proxy. Null associations need no load.
+     */
+    public int lazyLoads(List<?> owners) {
+        Set<Object> loads = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Object owner : owners) {
+            Object value = read(owner);
+            if (value != null) {
+                loads.add(collection || value == UNREACHABLE ? owner : value);
+            }
+        }
+        return loads.size();
     }
 
     private static Object readMember(Member member, Object target) {

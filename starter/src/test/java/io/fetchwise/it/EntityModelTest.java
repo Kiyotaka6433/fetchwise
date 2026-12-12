@@ -36,6 +36,11 @@ class EntityModelTest {
     }
 
     @Test
+    void entitiesWithAnEmbeddedIdAreLeftAlone() {
+        assertThat(paths(Fixture.Shelf.class)).isEmpty();
+    }
+
+    @Test
     void pathsToSiblingsAreKept() {
         // From a book, author.books is the author's other books: different rows the app may read.
         assertThat(paths(Fixture.Book.class)).contains("author", "author.publisher", "author.books");

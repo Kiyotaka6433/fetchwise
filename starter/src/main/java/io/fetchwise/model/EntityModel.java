@@ -134,12 +134,14 @@ public final class EntityModel {
         }
     }
 
+    /** The id attribute, if it is one basic column; embedded and {@code @IdClass} keys are not supported. */
     private static Optional<String> singleId(EntityType<?> type) {
         if (!type.hasSingleIdAttribute()) {
             return Optional.empty();
         }
         return type.getSingularAttributes().stream()
                 .filter(SingularAttribute::isId)
+                .filter(id -> id.getType().getPersistenceType() == Type.PersistenceType.BASIC)
                 .map(Attribute::getName)
                 .findFirst();
     }

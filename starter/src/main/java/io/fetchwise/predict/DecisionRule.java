@@ -37,9 +37,9 @@ public final class DecisionRule {
         return Math.max(0, p - confidence * se);
     }
 
-    /** @param owners entities the path would be loaded for (roots at depth 1) */
-    public boolean shouldPrefetch(double p, int owners) {
-        double lazyQueries = Math.ceil(owners / (double) lazyBatchSize);
+    /** @param loads loads walking the path lazily would take without batching (AssociationPath#lazyLoads) */
+    public boolean shouldPrefetch(double p, int loads) {
+        double lazyQueries = Math.ceil(loads / (double) lazyBatchSize);
         return p * lazyQueries > 1 + (1 - p) * wasteCost;
     }
 
@@ -47,13 +47,13 @@ public final class DecisionRule {
      * A chain prefetch loads a lazy parent and the path under it in one query. If the path is used,
      * lazy loading would have cost the parent's loads plus the path's loads for the parent's targets.
      *
-     * @param parentOwners entities the parent path would be loaded for
-     * @param childOwners expected entities the path itself would be loaded for (a mean, see FanoutStats)
+     * @param parentLoads loads walking the parent path lazily would take
+     * @param childLoads expected loads for the path itself (a mean, see FanoutStats)
      * @param statements statements the chain prefetch runs (see Prefetcher#chainStatements)
      */
-    public boolean shouldPrefetchChain(double p, int parentOwners, double childOwners, int statements) {
-        double lazyQueries = Math.ceil(parentOwners / (double) lazyBatchSize)
-                + Math.ceil(childOwners / lazyBatchSize);
+    public boolean shouldPrefetchChain(double p, int parentLoads, double childLoads, int statements) {
+        double lazyQueries = Math.ceil(parentLoads / (double) lazyBatchSize)
+                + Math.ceil(childLoads / lazyBatchSize);
         return p * lazyQueries > statements * (1 + (1 - p) * wasteCost);
     }
 

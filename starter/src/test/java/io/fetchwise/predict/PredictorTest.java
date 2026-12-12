@@ -77,4 +77,21 @@ class PredictorTest {
         assertThat(model.observations(A, "comments")).isEqualTo(200);
         assertThat(model.observations(B, "comments")).isEqualTo(200);
     }
+
+    @Test
+    void keysFromClientControlledInputCannotGrowMemoryWithoutBound() {
+        // The endpoint key includes query parameter names, which any client can make up.
+        CountingPredictor predictor = new CountingPredictor(true, 0.25, 100);
+        for (int i = 0; i < 10_000; i++) {
+            predictor.update(new CallContext("repo.find@caller", "GET /x?p" + i, List.of()), "books", true);
+        }
+        assertThat(predictor.keys()).isLessThanOrEqualTo(100);
+        // Known keys keep learning; a key that didn't fit has no labels, so it is never prefetched.
+        CallContext known = new CallContext("repo.find@caller", "GET /x?p0", List.of());
+        long before = predictor.observations(known, "books");
+        predictor.update(known, "books", true);
+        assertThat(predictor.observations(known, "books")).isEqualTo(before + 1);
+        assertThat(predictor.observations(
+                new CallContext("repo.find@caller", "GET /x?p9999", List.of()), "books")).isZero();
+    }
 }

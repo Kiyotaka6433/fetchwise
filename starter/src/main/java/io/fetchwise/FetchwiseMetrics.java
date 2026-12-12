@@ -25,7 +25,7 @@ public final class FetchwiseMetrics {
 
     /**
      * @param labelsSkipped labels dropped because only fetchwise's own prefetches had initialized the path
-     * @param overheadNanos time spent in fetchwise's own code, excluding the real query and the prefetch queries
+     * @param overheadNanos time spent in fetchwise's own code, session-end labelling included, excluding the real query and the prefetch queries
      * @param prefetchNanos time spent running prefetch queries
      */
     public record Snapshot(long trackedCalls, long skippedNoSession, long exploreCalls, long prefetchedPaths,

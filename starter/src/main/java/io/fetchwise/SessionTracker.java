@@ -103,14 +103,15 @@ final class SessionTracker {
         if (state == null) {
             return;
         }
+        long start = System.nanoTime();
         try {
             for (CallRecord record : state.records) {
                 for (Pending pending : record.pending) {
                     if (pending.owners.isEmpty() && pending.path.depth() > 1) {
                         // Deferred: the parent was lazy at call time. If it got loaded, note the fan-out.
-                        int owners = pending.path.owners(record.roots).size();
-                        if (owners > 0) {
-                            fanout.record(record.context, pending.path.path(), owners);
+                        List<Object> owners = pending.path.owners(record.roots);
+                        if (!owners.isEmpty()) {
+                            fanout.record(record.context, pending.path.path(), pending.path.lazyLoads(owners));
                         }
                     }
                     Label label = pending.label(record.roots, state.prefetched);
@@ -133,6 +134,8 @@ final class SessionTracker {
         } catch (RuntimeException e) {
             metrics.errors.incrementAndGet();
             log.warn("fetchwise could not label a session", e);
+        } finally {
+            metrics.overheadNanos.addAndGet(System.nanoTime() - start);
         }
     }
 

@@ -56,7 +56,11 @@ public final class LogisticPredictor implements Predictor {
             squaredGradients[i] += (float) (g * g);
             weights[i] -= (float) (learningRate * g / Math.sqrt(squaredGradients[i] + 1e-8));
         }
-        observations.computeIfAbsent(observationKey(context, path), k -> new AtomicLong()).incrementAndGet();
+        String key = observationKey(context, path);
+        // Capped like CountingPredictor's table: a key that doesn't fit has no labels and is never prefetched.
+        if (observations.containsKey(key) || observations.size() < CountingPredictor.MAX_KEYS) {
+            observations.computeIfAbsent(key, k -> new AtomicLong()).incrementAndGet();
+        }
     }
 
     /**

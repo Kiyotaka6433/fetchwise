@@ -11,8 +11,12 @@ import java.util.concurrent.atomic.AtomicLongArray;
  */
 public final class CountingPredictor implements Predictor {
 
+    /** Endpoint keys include query parameter names, which clients choose, so the table is capped. */
+    static final int MAX_KEYS = 20_000;
+
     private final boolean perEndpoint;
     private final double prior;
+    private final int maxKeys;
     private final Map<String, AtomicLongArray> counts = new ConcurrentHashMap<>();
 
     /**
@@ -20,8 +24,14 @@ public final class CountingPredictor implements Predictor {
      *              not read by most calls, so a low prior keeps a few lazy calls from looking like a 50/50 coin.
      */
     public CountingPredictor(boolean perEndpoint, double prior) {
+        this(perEndpoint, prior, MAX_KEYS);
+    }
+
+    /** @param maxKeys once this many keys are known, new ones get no labels and so are never prefetched */
+    CountingPredictor(boolean perEndpoint, double prior, int maxKeys) {
         this.perEndpoint = perEndpoint;
         this.prior = prior;
+        this.maxKeys = maxKeys;
     }
 
     @Override
@@ -40,11 +50,22 @@ public final class CountingPredictor implements Predictor {
 
     @Override
     public void update(CallContext context, String path, boolean used) {
-        AtomicLongArray c = counts.computeIfAbsent(key(context, path), k -> new AtomicLongArray(2));
+        String key = key(context, path);
+        AtomicLongArray c = counts.get(key);
+        if (c == null) {
+            if (counts.size() >= maxKeys) {
+                return;
+            }
+            c = counts.computeIfAbsent(key, k -> new AtomicLongArray(2));
+        }
         if (used) {
             c.incrementAndGet(0);
         }
         c.incrementAndGet(1);
+    }
+
+    int keys() {
+        return counts.size();
     }
 
     private String key(CallContext context, String path) {

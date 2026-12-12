@@ -115,7 +115,7 @@ public final class RepositoryCallInterceptor implements MethodInterceptor {
                     }
                 }
                 if (path.depth() > 1 && path.parent().parent() == null && !owners.isEmpty()) {
-                    fanout.record(context, path.path(), owners.size());
+                    fanout.record(context, path.path(), path.lazyLoads(owners));
                 }
                 if (pending.isEmpty() && !owners.isEmpty()) {
                     continue; // already loaded by the query or an EAGER mapping: nothing to decide
@@ -124,7 +124,8 @@ public final class RepositoryCallInterceptor implements MethodInterceptor {
                 if (owners.isEmpty() && lazyParent != null && path.parent().parent() == null) {
                     // The parent was left lazy, so this path has no owners yet. Prefetching the parent
                     // and this path in one query can still pay off, valued with the fan-out seen before.
-                    if (!explore && decideChain(context, rootName, path, lazyParent.owners().size())) {
+                    if (!explore && decideChain(context, rootName, path,
+                            path.parent().lazyLoads(lazyParent.owners()))) {
                         long t = System.nanoTime();
                         int statements = prefetcher.prefetchChain(em, path, roots);
                         prefetchTime += System.nanoTime() - t;
@@ -146,7 +147,7 @@ public final class RepositoryCallInterceptor implements MethodInterceptor {
                     log.trace("candidate {}.{} at {} [{}] owners={} pending={} lazyParent={}", rootName, path,
                             context.callSite(), context.endpoint(), owners.size(), pending.size(), lazyParent != null);
                 }
-                if (!explore && !pending.isEmpty() && decide(context, rootName, path, pending.size())) {
+                if (!explore && !pending.isEmpty() && decide(context, rootName, path, path.lazyLoads(pending))) {
                     long t = System.nanoTime();
                     int statements = prefetcher.prefetch(em, path, roots);
                     prefetchTime += System.nanoTime() - t;
@@ -178,29 +179,29 @@ public final class RepositoryCallInterceptor implements MethodInterceptor {
         return result;
     }
 
-    private boolean decide(CallContext context, String rootName, AssociationPath path, int owners) {
+    private boolean decide(CallContext context, String rootName, AssociationPath path, int lazyLoads) {
         return switch (properties.getMode()) {
             case OFF, OBSERVE -> false;
             case STATIC -> staticPaths.contains(rootName + "." + path.path());
             case COUNTING, COUNTING_ENDPOINT, LEARNED -> {
                 long labels = predictor.observations(context, path.path());
                 yield labels >= properties.getMinObservations() && rule.shouldPrefetch(
-                        rule.lowerBound(predictor.probability(context, path.path()), labels), owners);
+                        rule.lowerBound(predictor.probability(context, path.path()), labels), lazyLoads);
             }
         };
     }
 
-    private boolean decideChain(CallContext context, String rootName, AssociationPath path, int parentOwners) {
+    private boolean decideChain(CallContext context, String rootName, AssociationPath path, int parentLoads) {
         return switch (properties.getMode()) {
             case OFF, OBSERVE -> false;
             case STATIC -> staticPaths.contains(rootName + "." + path.path());
             case COUNTING, COUNTING_ENDPOINT, LEARNED -> {
-                double childOwners = fanout.mean(context, path.path());
+                double childLoads = fanout.mean(context, path.path());
                 long labels = predictor.observations(context, path.path());
-                yield childOwners > 0
+                yield childLoads > 0
                         && labels >= properties.getMinObservations()
                         && rule.shouldPrefetchChain(rule.lowerBound(predictor.probability(context, path.path()),
-                        labels), parentOwners, childOwners, Prefetcher.chainStatements(path));
+                        labels), parentLoads, childLoads, Prefetcher.chainStatements(path));
             }
         };
     }

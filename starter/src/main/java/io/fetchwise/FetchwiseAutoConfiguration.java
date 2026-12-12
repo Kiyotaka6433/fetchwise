@@ -16,9 +16,9 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.AutoConfigurationPackages;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnSingleCandidate;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.data.repository.core.support.RepositoryFactoryBeanSupport;
@@ -45,8 +45,9 @@ public class FetchwiseAutoConfiguration {
         };
     }
 
+    /** Only for a single (or primary) EntityManagerFactory; with several and no primary, fetchwise stays off. */
     @Bean
-    @ConditionalOnBean(EntityManagerFactory.class)
+    @ConditionalOnSingleCandidate(EntityManagerFactory.class)
     RepositoryCallInterceptor fetchwiseInterceptor(EntityManagerFactory emf, FetchwiseProperties properties,
                                                    Predictor predictor, FetchwiseMetrics metrics,
                                                    BeanFactory beanFactory) {

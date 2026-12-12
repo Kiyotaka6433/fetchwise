@@ -3,6 +3,7 @@ package io.fetchwise.context;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
@@ -13,6 +14,9 @@ final class WebFeatures {
     /** Set by Spring MVC once a handler is matched, e.g. {@code /articles/{slug}}. */
     private static final String PATTERN = "org.springframework.web.servlet.HandlerMapping.bestMatchingPattern";
     private static final int SHORT_VALUE = 12;
+    /** Clients choose parameter names, so how many and how long is capped. */
+    private static final int MAX_PARAMETERS = 8;
+    private static final int MAX_NAME = 32;
 
     private WebFeatures() {
     }
@@ -27,21 +31,47 @@ final class WebFeatures {
         Object pattern = request.getAttribute(PATTERN);
         String endpoint = request.getMethod() + " " + (pattern != null ? pattern : "?");
         features.add("ep=" + endpoint);
-
         boolean authenticated = request.getUserPrincipal() != null || request.getHeader("Authorization") != null;
         features.add("auth=" + authenticated);
-
-        for (Map.Entry<String, String[]> param : request.getParameterMap().entrySet()) {
-            String name = param.getKey();
+        Map<String, String> parameters = queryParameters(request.getQueryString());
+        parameters.forEach((name, value) -> {
             features.add("p=" + name);
-            String[] values = param.getValue();
-            if (values.length == 1 && values[0].length() <= SHORT_VALUE) {
-                features.add("pv=" + name + "=" + values[0]);
+            if (!value.isEmpty() && value.length() <= SHORT_VALUE) {
+                features.add("pv=" + name + "=" + value);
             }
+        });
+        // The endpoint also gets the parameter-name set, since one pattern can serve several handlers.
+        String full = endpoint + "?" + String.join(",", parameters.keySet());
+        features.add("ep+p=" + full);
+        return full;
+    }
+
+    /**
+     * Parameter names and values as written in the query string, sorted by name; a repeated name has
+     * no single value, so it maps to "". Read from the query string rather than with
+     * {@code getParameterMap()}, which for a form post reads the request body, and the application
+     * may still need that.
+     */
+    private static Map<String, String> queryParameters(String query) {
+        Map<String, String> out = new TreeMap<>();
+        if (query == null) {
+            return out;
         }
-        // The endpoint feature also gets the parameter-name set, since one pattern can serve several handlers.
-        String names = String.join(",", new java.util.TreeSet<>(request.getParameterMap().keySet()));
-        features.add("ep+p=" + endpoint + "?" + names);
-        return endpoint + "?" + names;
+        int from = 0;
+        while (from <= query.length() && out.size() < MAX_PARAMETERS) {
+            int end = query.indexOf('&', from);
+            if (end < 0) {
+                end = query.length();
+            }
+            int equals = query.indexOf('=', from);
+            int nameEnd = equals >= 0 && equals < end ? equals : end;
+            if (nameEnd > from) {
+                String name = query.substring(from, Math.min(nameEnd, from + MAX_NAME));
+                String value = nameEnd < end ? query.substring(nameEnd + 1, end) : "";
+                out.merge(name, value, (first, second) -> "");
+            }
+            from = end + 1;
+        }
+        return out;
     }
 }

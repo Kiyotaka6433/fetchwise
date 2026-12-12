@@ -44,6 +44,7 @@ public final class Fixture {
         @OneToMany(mappedBy = "author") List<Book> books = new ArrayList<>();
         public List<Book> getBooks() { return books; }
         public Publisher getPublisher() { return publisher; }
+        public String getName() { return name; }
     }
 
     @Entity(name = "Book")
@@ -55,6 +56,7 @@ public final class Fixture {
         @OneToMany(mappedBy = "book") List<Review> reviews = new ArrayList<>();
         public List<Review> getReviews() { return reviews; }
         public Publisher getEditor() { return editor; }
+        public Author getAuthor() { return author; }
     }
 
     @Entity(name = "Review")
@@ -62,6 +64,20 @@ public final class Fixture {
         @Id @GeneratedValue Long id;
         int stars;
         @ManyToOne(fetch = FetchType.LAZY) Book book;
+    }
+
+    /** Composite key: fetchwise must leave it alone, its prefetch queries need a single-column id. */
+    @jakarta.persistence.Embeddable
+    public record ShelfKey(int room, int number) implements java.io.Serializable {
+    }
+
+    @Entity(name = "Shelf")
+    public static class Shelf {
+        @jakarta.persistence.EmbeddedId ShelfKey id;
+        @ManyToOne(fetch = FetchType.LAZY) Publisher sponsor;
+    }
+
+    public interface BookRepository extends JpaRepository<Book, Long> {
     }
 
     public interface AuthorRepository extends JpaRepository<Author, Long> {
@@ -75,9 +91,11 @@ public final class Fixture {
     public static class Library {
         @PersistenceContext EntityManager em;
         final AuthorRepository authors;
+        final BookRepository books;
 
-        Library(AuthorRepository authors) {
+        Library(AuthorRepository authors, BookRepository books) {
             this.authors = authors;
+            this.books = books;
         }
 
         @Transactional
@@ -130,6 +148,12 @@ public final class Fixture {
                     .flatMap(a -> a.getBooks().stream())
                     .mapToInt(b -> b.getReviews().size())
                     .sum();
+        }
+
+        /** Reads every book's author. With one author that is one lazy load, however many books there are. */
+        @Transactional(readOnly = true)
+        public int authorNameLengths() {
+            return books.findAll().stream().mapToInt(b -> b.getAuthor().getName().length()).sum();
         }
 
         /** Every author is loaded, but only the first one's books are read. */
