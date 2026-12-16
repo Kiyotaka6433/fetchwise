@@ -19,7 +19,8 @@ The `conduit:` commits make these changes, and each code patch carries a comment
    policy starts from the same point and the difference is what the policy fetches.
 2. **The upstream EAGER plan is kept as `META-INF/orm-eager.xml`.** Setting
    `spring.jpa.mapping-resources=META-INF/orm-eager.xml` puts those five associations back to
-   EAGER without touching the code. The benchmark's `EAGER` policy is the app as shipped.
+   EAGER without touching the code. The benchmark's `EAGER` policy is the app's shipped
+   fetch plan; only open-in-view differs (next point).
 3. **Open-in-view is on** (`spring.jpa.open-in-view=true`), the Spring Boot default. Upstream
    turned it off. With it off, the LAZY app would throw `LazyInitializationException` while
    writing responses.

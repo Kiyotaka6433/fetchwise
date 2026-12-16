@@ -7,7 +7,7 @@ Spring Data JPA apps usually pick one of two bad defaults for associations:
 - **LAZY everywhere.** Code that loops over a list of entities and touches an association fires one query per entity (the N+1 problem).
 - **EAGER, or a hand-written join fetch.** Every call loads the association, including the many calls that never read it.
 
-Existing tools (Hypersistence Utils, spring-hibernate-query-utils, QueryAudit) *detect* N+1 with fixed rules and leave the fix to a human. AutoFetch (Ibrahim & Cook, ECOOP 2006) showed that a profiler could choose prefetches automatically by counting which associations each query's results ended up using. That work targeted Hibernate 3, and nothing comparable exists for current Hibernate.
+Existing tools (Hypersistence Utils, spring-hibernate-query-utils, QueryAudit) *detect* N+1 with fixed rules and leave the fix to a human. AutoFetch (Ibrahim & Cook, ECOOP 2006) showed that a profiler could choose prefetches automatically by counting which associations each query's results ended up using. That work targeted Hibernate 3, and I'm not aware of anything comparable for current Hibernate.
 
 fetchwise is a Spring Boot starter that does this for Hibernate 7. It watches what each repository call's results actually use and prefetches those associations on later calls. It compares a counting profiler (the AutoFetch idea) against a small online model that also sees request context, and the comparison is the point of the project.
 

@@ -18,7 +18,8 @@ parameters), and tests it against strong baselines on two real third-party apps.
 Two apps written by other people, vendored with their associations switched to LAZY. Each runs
 under every policy against the same seeded data and the same 3000 warm-up and 3000 measured HTTP
 requests. Statement counts come from Hibernate's statistics with one request in flight, so they are
-exact. **On H2, every policy returned the same responses as LAZY**, checked per request: identical
+exact. "As shipped" means the app's own fetch settings; open-in-view is on for every policy, which
+both apps turn off upstream. **On H2, every policy returned the same responses as LAZY**, checked per request: identical
 HTML for PetClinic, and identical JSON for Conduit once timestamps, tokens and array order are
 normalised.
 
@@ -82,8 +83,8 @@ Full tables, per endpoint and over time: [`bench/results/`](bench/results/).
   query, while fetchwise prefetches after the root query returns. The hand-written plan pays for
   that on the edit pages, which load pets and visits they never show.
 - **The gain over AutoFetch-style counting comes from endpoint context, not from the model.** The
-  learned model and the per-endpoint counter end up with the same statement counts on both apps. The model
-  only matters when the same call site and endpoint behave differently depending on who calls it.
+  learned model and the per-endpoint counter end up with the same statement counts on both apps.
+  The model only matters when the same call site and endpoint behave differently depending on who calls it.
   `ConditionalUsageTest` shows such a case: there, the counter prefetches for both callers and the
   model only for the one that reads the association.
 
@@ -122,9 +123,9 @@ repository call ─► interceptor ─► real query ─► roots
 
 The full design, with the reasoning behind each rule, is in [`docs/design.md`](docs/design.md).
 
-## Things the benchmark caught
+## Things the real apps caught
 
-Each of these looked fine in unit tests and broke on a real app.
+The starter's own unit tests missed the first four. The last is a bug in the app, not in fetchwise.
 
 - **Labels contaminated by fetchwise's own prefetches.** A user prefetched as an article's
   favoriter is also some article's author, so a prefetch made a different path look used, which got
