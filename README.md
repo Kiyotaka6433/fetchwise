@@ -100,13 +100,22 @@ Conduit and 1.5 ms on PetClinic. Smaller gaps than that between other policies m
 - **fetchwise was faster than LAZY in every run**: 54 to 59% lower at the median on Conduit and 29 to
   38% on PetClinic. At p95 it was 67 to 76% lower on Conduit. On PetClinic it was 15 to 27% lower at
   p95, but there LAZY and `OBSERVE` differed by up to 16%, so that figure is weak.
+- **fetchwise was faster than EAGER on Conduit in every run**: 27 to 39% lower at the median and 72 to
+  80% lower at p95.
+- **Endpoint context made no measurable difference to latency.** Counting per endpoint against
+  counting per call site, the faster one changed between runs on both apps, and the medians were never
+  more than 2.1 ms apart. The benefit shows in statements and rows, not in time.
 - **fetchwise was not clearly faster than batch fetching.** On Conduit it was slower at the median in
   two runs and faster in one. On PetClinic it was faster in all three, by 0.9 to 2.7 ms, which is too
   close to the noise to claim.
 - **fetchwise against PetClinic's own tuning is also undecided**: slower at the median in both battery
   runs, faster in the mains run.
 
-Full tables, per endpoint and over time: [`bench/results/`](bench/results/).
+An earlier single run is not used here: LAZY and `OBSERVE` came out 11 ms apart on Conduit, so it could
+not separate the policies. Its files are kept for their statement counts and response checks.
+
+Full tables, per endpoint and over time: [`bench/results/postgres-runs/`](bench/results/postgres-runs/)
+for latency, [`bench/results/`](bench/results/) for the rest.
 
 ### What the numbers say, honestly
 

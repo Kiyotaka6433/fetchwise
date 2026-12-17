@@ -101,6 +101,10 @@ policy first and throws it away, so that no measured policy pays for a cold JVM:
 ./gradlew :bench:run --args="--app petclinic --db postgres --pg-password bench --measure 1500 --prime COUNTING --policies LAZY,OBSERVE,COUNTING_ENDPOINT,BATCH16,COUNTING_ENDPOINT_BATCH16,COUNTING,SHIPPED"
 ```
 
+Use those two folders for statement counts and response checks only. They also list latency, but from a
+single run in which LAZY and OBSERVE, which send the same statements, differed by 11 ms on Conduit. The
+latency to use is in `results/postgres-runs/`.
+
 The repeated latency runs in `results/postgres-runs/` come from a script that changes the policy order
 each time. Pass a run number to repeat one that was interrupted:
 
