@@ -274,3 +274,9 @@ See [`bench/README.md`](bench/README.md) for PostgreSQL runs and options.
 | `conduit` | [raeperd/realworld-springboot-java](https://github.com/raeperd/realworld-springboot-java) (MIT), vendored with LAZY mappings |
 | `petclinic` | [spring-projects/spring-petclinic](https://github.com/spring-projects/spring-petclinic) (Apache 2.0), vendored with LAZY mappings |
 | `bench` | runs either app under each policy and writes the results |
+
+## Licence
+
+MIT, see [`LICENSE`](LICENSE). The two vendored apps keep their own licences: `conduit` is MIT
+([`conduit/LICENSE`](conduit/LICENSE)) and `petclinic` is Apache 2.0
+([`petclinic/LICENSE.txt`](petclinic/LICENSE.txt)).
