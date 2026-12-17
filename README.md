@@ -60,10 +60,51 @@ its statement count while loading about one extra row per request.
 
 ### Latency on PostgreSQL
 
-Not reported yet. In the first single run, LAZY and OBSERVE, which send the same statements, differed by
-11 ms at the median on Conduit, so that run could not separate the policies. Latency will be reported as
-the median and range of three runs with the policy order changed each time; two of the three are done
-([`bench/postgres-repeats.sh`](bench/postgres-repeats.sh)). Statement counts don't depend on timing.
+Three runs per app, each with 3000 warm-up and 1500 measured requests per policy, and the policy
+order changed every time ([`bench/postgres-repeats.sh`](bench/postgres-repeats.sh)). One request in
+flight, PostgreSQL 16.4 in Docker on the same Windows laptop. The tables give the median and range of
+all three runs.
+
+The conditions were not equal. Runs 1 and 2 were on battery. Run 3 was cut off when the laptop went
+to sleep, and its repeat was on mains power, where most policies were faster. That widens the ranges
+below, so the claims rest on comparing policies within the same run.
+
+**Conduit**
+
+| Policy | p50 ms, median (range) | p95 ms, median (range) |
+|---|---:|---:|
+| EAGER (as shipped) | 26.9 (22.8–29.1) | 148.0 (121.0–157.3) |
+| LAZY | 38.5 (33.3–46.4) | 113.2 (103.1–163.1) |
+| LAZY, with fetchwise only watching | 38.6 (34.8–43.2) | 118.3 (115.1–141.8) |
+| `default_batch_fetch_size=16` | 16.3 (15.6–17.8) | 28.4 (26.6–45.4) |
+| fetchwise, per call site | 18.8 (15.4–19.0) | 35.8 (25.2–37.5) |
+| **fetchwise, per call site and endpoint** | 17.7 (13.8–21.1) | 37.6 (24.8–43.6) |
+| fetchwise per endpoint + batch size 16 | 16.0 (14.9–16.7) | 28.7 (24.9–29.8) |
+
+**PetClinic**
+
+| Policy | p50 ms, median (range) | p95 ms, median (range) |
+|---|---:|---:|
+| As shipped (EAGER + batch size 16) | 13.9 (13.8–15.9) | 65.8 (51.6–67.5) |
+| LAZY | 23.9 (18.5–25.3) | 65.9 (44.4–71.5) |
+| LAZY, with fetchwise only watching | 25.4 (18.5–26.5) | 68.9 (43.0–82.9) |
+| `default_batch_fetch_size=16` | 16.5 (15.0–18.3) | 51.1 (41.1–59.0) |
+| fetchwise, per call site | 16.1 (11.8–17.4) | 50.1 (34.1–68.7) |
+| **fetchwise, per call site and endpoint** | 15.6 (12.3–16.9) | 52.3 (36.4–56.3) |
+| fetchwise per endpoint + batch size 16 | 17.1 (11.6–17.3) | 61.2 (33.1–65.4) |
+
+"Only watching" (`OBSERVE`) sends exactly the statements LAZY does, so the gap between those two is
+mostly noise plus fetchwise's overhead. Within a run their medians differed by up to 3.1 ms on
+Conduit and 1.5 ms on PetClinic. Smaller gaps than that between other policies mean nothing.
+
+- **fetchwise was faster than LAZY in every run**: 54 to 59% lower at the median on Conduit and 29 to
+  38% on PetClinic. At p95 it was 67 to 76% lower on Conduit. On PetClinic it was 15 to 27% lower at
+  p95, but there LAZY and `OBSERVE` differed by up to 16%, so that figure is weak.
+- **fetchwise was not clearly faster than batch fetching.** On Conduit it was slower at the median in
+  two runs and faster in one. On PetClinic it was faster in all three, by 0.9 to 2.7 ms, which is too
+  close to the noise to claim.
+- **fetchwise against PetClinic's own tuning is also undecided**: slower at the median in both battery
+  runs, faster in the mains run.
 
 Full tables, per endpoint and over time: [`bench/results/`](bench/results/).
 
@@ -90,8 +131,9 @@ Full tables, per endpoint and over time: [`bench/results/`](bench/results/).
 
 So the claim is narrow. On statements, endpoint-aware counting comes close to batch fetching on one
 app and beats it on the other, with less over-fetching on both. Combined with batch fetching it
-saves another 10 to 12%, and it gets close to a hand-tuned plan without hand-tuning. It is not
-"machine learning beats the baseline".
+saves another 10 to 12%, and it gets close to a hand-tuned plan without hand-tuning. On latency it
+clearly beats plain LAZY, and these runs can't separate it from batch fetching. It is not "machine
+learning beats the baseline".
 
 ## How it works
 
@@ -153,7 +195,8 @@ fetchwise does its bookkeeping on the request thread: find the call site, check 
 loaded, and label at session end. In `OBSERVE` mode (labels only, never prefetches) that costs
 about **190 µs per request** at the median on PetClinic and **280 µs** on Conduit, after 3000
 warm-up requests (H2, in-process). Conduit's requests label about 2.7 times as many paths. A page
-takes a few milliseconds.
+takes a few milliseconds. In the three PostgreSQL runs it was 180 to 230 µs on PetClinic and 370 to
+450 µs on Conduit.
 
 Timing each step inside a real run showed that most of it is building the call context: finding
 the calling frames and reading the request. Two changes brought PetClinic's median down in a short
