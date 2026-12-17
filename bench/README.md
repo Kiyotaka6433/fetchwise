@@ -89,8 +89,9 @@ PostgreSQL 14+ works; for example:
 docker run -d --name fetchwise-pg -e POSTGRES_PASSWORD=bench -p 55432:5432 postgres:16
 ```
 
-The committed PostgreSQL results come from these two commands. `--prime` runs one policy first and
-throws it away, so that no measured policy pays for a cold JVM:
+The committed results used PostgreSQL 16.4 from the `postgis/postgis:16-3.4` image, without the PostGIS
+extension. The ones in `results/<app>/postgres/` come from the two commands below. `--prime` runs one
+policy first and throws it away, so that no measured policy pays for a cold JVM:
 
 ```powershell
 ./gradlew :bench:run --args="--app conduit --db postgres --pg-password bench --measure 1500 --prime COUNTING --policies LAZY,OBSERVE,COUNTING_ENDPOINT,BATCH16,COUNTING_ENDPOINT_BATCH16,COUNTING,EAGER"
@@ -98,6 +99,13 @@ throws it away, so that no measured policy pays for a cold JVM:
 
 ```powershell
 ./gradlew :bench:run --args="--app petclinic --db postgres --pg-password bench --measure 1500 --prime COUNTING --policies LAZY,OBSERVE,COUNTING_ENDPOINT,BATCH16,COUNTING_ENDPOINT_BATCH16,COUNTING,SHIPPED"
+```
+
+The repeated latency runs in `results/postgres-runs/` come from a script that changes the policy order
+each time. Pass a run number to repeat one that was interrupted:
+
+```bash
+bench/postgres-repeats.sh
 ```
 
 The server defaults to `jdbc:postgresql://localhost:55432/` and user `postgres`; `--pg-url` and

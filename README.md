@@ -60,9 +60,9 @@ its statement count while loading about one extra row per request.
 
 ### Latency on PostgreSQL
 
-Not reported yet. In the last run, LAZY and OBSERVE, which send the same statements, differed by 11 ms
-at the median on Conduit, so that run could not separate the policies. Latency will be reported as
-the median and range of three runs with the policy order changed each time
+Not reported yet. In the first single run, LAZY and OBSERVE, which send the same statements, differed by
+11 ms at the median on Conduit, so that run could not separate the policies. Latency will be reported as
+the median and range of three runs with the policy order changed each time; two of the three are done
 ([`bench/postgres-repeats.sh`](bench/postgres-repeats.sh)). Statement counts don't depend on timing.
 
 Full tables, per endpoint and over time: [`bench/results/`](bench/results/).
