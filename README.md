@@ -1,5 +1,7 @@
 # fetchwise
 
+[![build](https://github.com/Kiyotaka6433/fetchwise/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Kiyotaka6433/fetchwise/actions/workflows/ci.yml)
+
 A Spring Boot starter that learns, per call site and per endpoint, which JPA associations a
 Spring Data repository call's results will actually use, and prefetches only those.
 
