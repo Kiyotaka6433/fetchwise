@@ -82,6 +82,10 @@ public final class Fixture {
 
     public interface AuthorRepository extends JpaRepository<Author, Long> {
         Page<Author> findAllBy(Pageable pageable);
+
+        /** {@code findAll} after taking the report's advice. */
+        @org.springframework.data.jpa.repository.EntityGraph(attributePaths = "books")
+        List<Author> findAllWithBooksBy();
     }
 
     public interface PublisherRepository extends JpaRepository<Publisher, Long> {
@@ -142,6 +146,11 @@ public final class Fixture {
         public int loadTwiceThenReadBooks() {
             load();
             return load().stream().mapToInt(a -> a.getBooks().size()).sum();
+        }
+
+        @Transactional(readOnly = true)
+        public int bookCountsWithTheSuggestedFix() {
+            return authors.findAllWithBooksBy().stream().mapToInt(a -> a.getBooks().size()).sum();
         }
 
         @Transactional(readOnly = true)

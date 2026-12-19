@@ -51,6 +51,13 @@ class ReportTest {
     }
 
     @Test
+    void takingTheSuggestionRemovesTheFinding() {
+        assertThat(queries.count(library::bookCountsWithTheSuggestedFix)).isEqualTo(1);
+        assertThat(library.bookCountsWithTheSuggestedFix()).isEqualTo(library.bookCounts());
+        assertThat(report.findings()).extracting(Finding::repositoryMethod).containsExactly("AuthorRepository.findAll");
+    }
+
+    @Test
     void callsThatReadNothingExtraAreNotFindings() {
         for (int i = 0; i < 5; i++) {
             library.names();

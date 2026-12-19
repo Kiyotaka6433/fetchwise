@@ -18,6 +18,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.AutoConfigurationPackages;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnSingleCandidate;
@@ -29,6 +30,11 @@ import org.springframework.data.repository.core.support.RepositoryFactoryBeanSup
 @AutoConfiguration(afterName = {
         "org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration", // Spring Boot 4
         "org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration"    // Spring Boot 3
+})
+@ConditionalOnClass(name = {
+        "jakarta.persistence.EntityManagerFactory",
+        "org.hibernate.Session",
+        "org.springframework.data.jpa.repository.JpaRepository"
 })
 @ConditionalOnProperty(prefix = "fetchwise", name = "enabled", havingValue = "true", matchIfMissing = true)
 @EnableConfigurationProperties(FetchwiseProperties.class)

@@ -2,17 +2,59 @@
 
 [![build](https://github.com/Kiyotaka6433/fetchwise/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Kiyotaka6433/fetchwise/actions/workflows/ci.yml)
 
-A Spring Boot starter that learns, per call site and per endpoint, which JPA associations a
-Spring Data repository call's results will actually use, and prefetches only those.
+fetchwise finds the N+1 queries in a Spring Data JPA application, tells you which endpoint and which
+line of code cause them and how to fix each one. If you would rather not fix them by hand, it can
+also prefetch the missing associations itself, learning which ones each endpoint really reads.
 
-Spring Data apps usually choose between two bad defaults. With LAZY everywhere, code that loops over
-results fires one query per entity (N+1). With EAGER or a hand-written join fetch, every call loads
-the association, including the many calls that never read it. fetchwise watches what each
-repository call's results end up using and prefetches those associations on later calls. It does
-this with no code changes: add the dependency, and every repository is covered.
+It needs no code changes. It runs on Java 17 or newer, with Spring Boot 3.5 or 4 and Hibernate.
+
+## Start with the report
+
+Add the dependency ([how](#adding-it)) and one property:
+
+```properties
+fetchwise.mode=OBSERVE
+```
+
+Use the application for a few minutes, or run its integration tests, then stop it. In this mode
+fetchwise never adds or changes a query. It only watches, and on shutdown it logs what it saw. This
+is from Spring PetClinic with its associations set to LAZY, shortened to three of its seven findings:
+
+```
+fetchwise report: 7 N+1 query patterns
+1. OwnerRepository.findByLastNameStartingWith, called from OwnerController.findPaginatedForOwnersLastName [GET /owners?lastName,page]
+    loads Owner.pets one piece at a time: 4.8 extra queries per call (973 of 973 calls read it)
+    fix: set spring.jpa.properties.hibernate.default_batch_fetch_size (an entity graph would cut the page in memory)
+3. OwnerRepository.findById, called from OwnerController.findOwner [GET /owners/{ownerId}]
+    loads Owner.pets.visits one piece at a time: 2.6 extra queries per call (2118 of 2118 calls read it)
+    fix: set spring.jpa.properties.hibernate.default_batch_fetch_size (an entity graph would join two collections and multiply the rows)
+4. OwnerRepository.findById, called from OwnerController.findOwner [GET /owners/{ownerId}]
+    loads Owner.pets.type one piece at a time: 2.3 extra queries per call (2118 of 2118 calls read it)
+    fix: @EntityGraph(attributePaths = "pets.type") on OwnerRepository.findById
+```
+
+Each N+1 is also logged once while the application runs, as soon as three calls have shown it. The
+full list is a bean, so a test can fail when someone adds a new N+1:
+
+```java
+@Autowired FetchwiseReport report;
+
+assertThat(report.findings()).isEmpty();
+```
+
+To put an `@EntityGraph` on an inherited method such as `findById`, declare the method again in your
+repository interface.
+
+## Or let it prefetch
+
+Without that property fetchwise acts on what it learns. Spring Data apps usually choose between two
+bad defaults. With LAZY everywhere, code that loops over results fires one query per entity. With
+EAGER or a hand-written join fetch, every call loads the association, including the many calls that
+never read it. fetchwise watches what each repository call's results end up using, per call site and
+per endpoint, and prefetches only those associations on later calls.
 
 The idea is not new. AutoFetch (Ibrahim & Cook, ECOOP 2006) profiled Hibernate 3 queries the same
-way. fetchwise brings it to Hibernate 7 and Spring Boot 4, adds request context (endpoint, caller,
+way. fetchwise brings it to current Hibernate and Spring Boot, adds request context (endpoint, caller,
 parameters), and tests it against strong baselines on two real third-party apps.
 
 ## Results
@@ -209,6 +251,10 @@ warm-up requests (H2, in-process). Conduit's requests label about 2.7 times as m
 takes a few milliseconds. In the three PostgreSQL runs it was 180 to 230 µs on PetClinic and 370 to
 450 µs on Conduit.
 
+The report did not change that: in runs alternating the code before and after it on the same laptop, the
+medians were 214 to 237 µs before and 216 µs after on PetClinic, and 385 to 424 µs before and 316 to
+505 µs after on Conduit. The spread is the laptop, not the report.
+
 Timing each step inside a real run showed that most of it is building the call context: finding
 the calling frames and reading the request. Two changes brought PetClinic's median down in a short
 500-request run (measured before session-end labelling was counted, so not comparable with the
@@ -226,19 +272,38 @@ the context per handler method is the obvious next step.
 - The waste estimate counts queries, not rows or bytes.
 - Labels are about objects, not access paths: if the same collection is reached through another
   call in the same request, both calls see it as used.
+- The report works out query counts from what got loaded; it does not read them from the database. An
+  association the application loads with a query of its own is counted as a lazy load.
+- A path counts as read only if at least half of its entities were loaded, so the report leaves out
+  loads that touch a few entities of a long list.
 - N+1 over *repository calls* is out of reach. PetClinic's pet form runs `findPetTypes()` once per
   `<option>`, and no fetch plan can remove that.
 - Two apps are evidence, not proof.
 
-## Using it
+## Adding it
 
-The starter isn't published to a repository yet. Inside this build, depend on the module:
+Version 0.1.0 is not on Maven Central yet. Until it is, build it into your local Maven repository:
+
+```powershell
+./gradlew :starter:publishToMavenLocal
+```
+
+Then, with `mavenLocal()` among your Gradle repositories (Maven looks there by itself):
 
 ```kotlin
-dependencies {
-    implementation(project(":starter"))
-}
+implementation("io.github.kiyotaka6433:fetchwise-spring-boot-starter:0.1.0")
 ```
+
+```xml
+<dependency>
+    <groupId>io.github.kiyotaka6433</groupId>
+    <artifactId>fetchwise-spring-boot-starter</artifactId>
+    <version>0.1.0</version>
+</dependency>
+```
+
+The starter brings no dependencies of its own, so it can't change your Spring Boot or Hibernate
+version. The application needs Spring Data JPA with Hibernate already; without them fetchwise stays off.
 
 | Property | Default | Meaning |
 |---|---|---|
@@ -246,7 +311,7 @@ dependencies {
 | `fetchwise.mode` | `COUNTING_ENDPOINT` | `OFF`, `OBSERVE`, `STATIC`, `COUNTING`, `COUNTING_ENDPOINT`, `LEARNED` |
 | `fetchwise.exploration` | `0.05` | share of calls that never prefetch, so labels keep coming |
 | `fetchwise.confidence` | `1.0` | standard errors subtracted from the use rate before deciding |
-| `fetchwise.min-observations` | `3` | labels needed before a path can be prefetched |
+| `fetchwise.min-observations` | `3` | labels needed before a path can be prefetched, or an N+1 logged in `OBSERVE` |
 | `fetchwise.max-depth` | `2` | association path depth considered |
 | `fetchwise.application-packages` | Boot's packages | where call sites are looked for |
 
@@ -256,7 +321,8 @@ prefetches where batching alone would still cost more.
 
 ## Building and running
 
-Requires JDK 25 or newer.
+The starter compiles for Java 17. The benchmark and its two apps need JDK 25 or newer, so the whole
+build does too.
 
 ```powershell
 ./gradlew build
@@ -268,11 +334,19 @@ Requires JDK 25 or newer.
 
 See [`bench/README.md`](bench/README.md) for PostgreSQL runs and options.
 
+The starter's tests also run on Java 17 against Spring Boot 3.5 in CI, with the classes that were
+compiled for Spring Boot 4:
+
+```powershell
+./gradlew -Pboot3 :compat-boot3:test
+```
+
 ## Layout
 
 | Module | What it is |
 |---|---|
 | `starter` | the Spring Boot starter |
+| `compat-boot3` | the starter's tests on Spring Boot 3.5 |
 | `conduit` | [raeperd/realworld-springboot-java](https://github.com/raeperd/realworld-springboot-java) (MIT), vendored with LAZY mappings |
 | `petclinic` | [spring-projects/spring-petclinic](https://github.com/spring-projects/spring-petclinic) (Apache 2.0), vendored with LAZY mappings |
 | `bench` | runs either app under each policy and writes the results |

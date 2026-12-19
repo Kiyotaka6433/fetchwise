@@ -6,7 +6,10 @@ import static org.mockito.Mockito.mock;
 import jakarta.persistence.EntityManagerFactory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -43,5 +46,15 @@ class FetchwiseAutoConfigurationTest {
         runner.run(context -> {
         });
         assertThat(output).doesNotContain("fetchwise report:");
+    }
+
+    /** The published POM brings no dependencies, so the starter can land in an application without these. */
+    @ParameterizedTest
+    @ValueSource(strings = {"org.hibernate", "org.springframework.data", "jakarta.persistence"})
+    void anAppWithoutHibernateOrSpringDataJpaStillStarts(String missing) {
+        runner.withClassLoader(new FilteredClassLoader(missing))
+                .withBean("one", EntityManagerFactory.class, () -> mock(EntityManagerFactory.class))
+                .run(context -> assertThat(context).hasNotFailed()
+                        .doesNotHaveBean(RepositoryCallInterceptor.class));
     }
 }
