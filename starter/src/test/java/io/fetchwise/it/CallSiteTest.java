@@ -27,7 +27,7 @@ class CallSiteTest {
 
     private CallContext resolve() {
         try {
-            return resolver.resolve(Object.class.getMethod("toString"), 3);
+            return resolver.resolve(Fixture.AuthorRepository.class, Fixture.AuthorRepository.class.getMethod("findAll"), 3);
         } catch (NoSuchMethodException e) {
             throw new IllegalStateException(e);
         }
@@ -35,7 +35,7 @@ class CallSiteTest {
 
     @Test
     void theCallSiteIsTheNearestApplicationFrameAndItsCallersAreFeatures() {
-        assertThat(firstCaller().callSite()).isEqualTo("Object.toString@CallSiteTest.resolve");
+        assertThat(firstCaller().callSite()).isEqualTo("AuthorRepository.findAll@CallSiteTest.resolve");
         assertThat(firstCaller().features()).contains("f1=CallSiteTest.firstCaller", "n=2");
         assertThat(secondCaller().features()).contains("f1=CallSiteTest.secondCaller");
     }

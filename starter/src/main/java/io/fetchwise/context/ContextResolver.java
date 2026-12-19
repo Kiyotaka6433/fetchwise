@@ -59,11 +59,15 @@ public final class ContextResolver {
                 .toArray(String[]::new);
     }
 
-    /** @param roots number of entities the call returned */
-    public CallContext resolve(Method repositoryMethod, int roots) {
+    /**
+     * @param repository the application's repository interface. The method's own declaring class won't do:
+     *                   for an inherited {@code findAll} that is Spring Data's, the same for every repository
+     * @param roots      number of entities the call returned
+     */
+    public CallContext resolve(Class<?> repository, Method repositoryMethod, int roots) {
         List<String> frames = applicationFrames(3);
-        String caller = frames.isEmpty() ? "?" : frames.getFirst();
-        String callSite = repositoryMethod.getDeclaringClass().getSimpleName() + "." + repositoryMethod.getName()
+        String caller = frames.isEmpty() ? "?" : frames.get(0);
+        String callSite = repository.getSimpleName() + "." + repositoryMethod.getName()
                 + "@" + caller;
 
         List<String> features = new ArrayList<>();

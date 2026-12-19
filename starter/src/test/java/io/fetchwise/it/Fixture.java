@@ -137,6 +137,13 @@ public final class Fixture {
             return load().stream().mapToInt(a -> a.getBooks().size()).sum();
         }
 
+        /** Two calls in one session return the same authors; their books are still loaded only once. */
+        @Transactional(readOnly = true)
+        public int loadTwiceThenReadBooks() {
+            load();
+            return load().stream().mapToInt(a -> a.getBooks().size()).sum();
+        }
+
         @Transactional(readOnly = true)
         public int names() {
             return load().stream().mapToInt(a -> a.name.length()).sum();
@@ -159,7 +166,7 @@ public final class Fixture {
         /** Every author is loaded, but only the first one's books are read. */
         @Transactional(readOnly = true)
         public int firstAuthorBookCount() {
-            return load().getFirst().getBooks().size();
+            return load().get(0).getBooks().size();
         }
 
         @Transactional(readOnly = true)

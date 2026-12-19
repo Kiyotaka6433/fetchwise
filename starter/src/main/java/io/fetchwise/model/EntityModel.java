@@ -74,14 +74,12 @@ public final class EntityModel {
         if (!(member instanceof AnnotatedElement element)) {
             return null;
         }
-        String value = null;
-        if (element.getAnnotation(OneToMany.class) instanceof OneToMany a) {
-            value = a.mappedBy();
-        } else if (element.getAnnotation(ManyToMany.class) instanceof ManyToMany a) {
-            value = a.mappedBy();
-        } else if (element.getAnnotation(OneToOne.class) instanceof OneToOne a) {
-            value = a.mappedBy();
-        }
+        OneToMany oneToMany = element.getAnnotation(OneToMany.class);
+        ManyToMany manyToMany = element.getAnnotation(ManyToMany.class);
+        OneToOne oneToOne = element.getAnnotation(OneToOne.class);
+        String value = oneToMany != null ? oneToMany.mappedBy()
+                : manyToMany != null ? manyToMany.mappedBy()
+                : oneToOne != null ? oneToOne.mappedBy() : null;
         return value == null || value.isEmpty() ? null : value;
     }
 

@@ -11,7 +11,9 @@ import jakarta.persistence.EntityManagerFactory;
 import org.aopalliance.intercept.MethodInterceptor;
 import org.aopalliance.intercept.MethodInvocation;
 import java.util.List;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.BeanFactory;
+import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -24,7 +26,10 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.data.repository.core.support.RepositoryFactoryBeanSupport;
 
 /** Wires fetchwise into every Spring Data repository. Turn it off with {@code fetchwise.enabled=false}. */
-@AutoConfiguration(afterName = "org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration")
+@AutoConfiguration(afterName = {
+        "org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration", // Spring Boot 4
+        "org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration"    // Spring Boot 3
+})
 @ConditionalOnProperty(prefix = "fetchwise", name = "enabled", havingValue = "true", matchIfMissing = true)
 @EnableConfigurationProperties(FetchwiseProperties.class)
 public class FetchwiseAutoConfiguration {
@@ -33,6 +38,12 @@ public class FetchwiseAutoConfiguration {
     @ConditionalOnMissingBean
     FetchwiseMetrics fetchwiseMetrics() {
         return new FetchwiseMetrics();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    FetchwiseReport fetchwiseReport() {
+        return new FetchwiseReport();
     }
 
     @Bean
@@ -50,6 +61,7 @@ public class FetchwiseAutoConfiguration {
     @ConditionalOnSingleCandidate(EntityManagerFactory.class)
     RepositoryCallInterceptor fetchwiseInterceptor(EntityManagerFactory emf, FetchwiseProperties properties,
                                                    Predictor predictor, FetchwiseMetrics metrics,
+                                                   FetchwiseReport report,
                                                    BeanFactory beanFactory) {
         int batch = properties.getLazyBatchSize();
         if (batch <= 0) {
@@ -62,7 +74,8 @@ public class FetchwiseAutoConfiguration {
         }
         return new RepositoryCallInterceptor(emf, properties, new EntityModel(emf, properties.getMaxDepth()),
                 new Prefetcher(emf.getPersistenceUnitUtil()), predictor,
-                new DecisionRule(properties.getWasteCost(), batch, properties.getConfidence()), new ContextResolver(packages), metrics);
+                new DecisionRule(properties.getWasteCost(), batch, properties.getConfidence()), new ContextResolver(packages),
+                metrics, report);
     }
 
     /**
@@ -72,30 +85,48 @@ public class FetchwiseAutoConfiguration {
      */
     @Bean
     static BeanPostProcessor fetchwiseRepositoryHook(ObjectProvider<RepositoryCallInterceptor> interceptor) {
-        MethodInterceptor lazy = new MethodInterceptor() {
-            private volatile MethodInterceptor delegate;
-
-            @Override
-            public Object invoke(MethodInvocation invocation) throws Throwable {
-                MethodInterceptor d = delegate;
-                if (d == null) {
-                    RepositoryCallInterceptor available = interceptor.getIfAvailable();
-                    d = available != null ? available : MethodInvocation::proceed;
-                    delegate = d;
-                }
-                return d.invoke(invocation);
-            }
-        };
         return new BeanPostProcessor() {
             @Override
             public Object postProcessBeforeInitialization(Object bean, String beanName) {
                 if (bean instanceof RepositoryFactoryBeanSupport<?, ?, ?> factoryBean) {
                     factoryBean.addRepositoryFactoryCustomizer(factory ->
                             factory.addRepositoryProxyPostProcessor((proxyFactory, info) ->
-                                    proxyFactory.addAdvice(0, lazy)));
+                                    proxyFactory.addAdvice(0, new LazyAdvice(interceptor, info.getRepositoryInterface()))));
                 }
                 return bean;
             }
         };
+    }
+
+    /** In OBSERVE mode, logs the whole report when the application stops. */
+    @Bean
+    DisposableBean fetchwiseReportOnShutdown(FetchwiseProperties properties, FetchwiseReport report) {
+        return () -> {
+            if (properties.getMode() == FetchwiseProperties.Mode.OBSERVE) {
+                LoggerFactory.getLogger(FetchwiseReport.class).info("{}", report);
+            }
+        };
+    }
+
+    private static final class LazyAdvice implements MethodInterceptor {
+        private final ObjectProvider<RepositoryCallInterceptor> interceptor;
+        private final Class<?> repository;
+        private volatile MethodInterceptor delegate;
+
+        LazyAdvice(ObjectProvider<RepositoryCallInterceptor> interceptor, Class<?> repository) {
+            this.interceptor = interceptor;
+            this.repository = repository;
+        }
+
+        @Override
+        public Object invoke(MethodInvocation invocation) throws Throwable {
+            MethodInterceptor d = delegate;
+            if (d == null) {
+                RepositoryCallInterceptor available = interceptor.getIfAvailable();
+                d = available != null ? available.forRepository(repository) : MethodInvocation::proceed;
+                delegate = d;
+            }
+            return d.invoke(invocation);
+        }
     }
 }

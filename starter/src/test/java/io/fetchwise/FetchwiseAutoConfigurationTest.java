@@ -5,9 +5,13 @@ import static org.mockito.Mockito.mock;
 
 import jakarta.persistence.EntityManagerFactory;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
+@ExtendWith(OutputCaptureExtension.class)
 class FetchwiseAutoConfigurationTest {
 
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
@@ -25,5 +29,19 @@ class FetchwiseAutoConfigurationTest {
                 .withBean("two", EntityManagerFactory.class, () -> mock(EntityManagerFactory.class))
                 .run(context -> assertThat(context).hasNotFailed()
                         .doesNotHaveBean(RepositoryCallInterceptor.class));
+    }
+
+    @Test
+    void observeModeLogsTheReportWhenTheApplicationStops(CapturedOutput output) {
+        runner.withPropertyValues("fetchwise.mode=OBSERVE").run(context -> {
+        });
+        assertThat(output).contains("fetchwise report:");
+    }
+
+    @Test
+    void otherModesStayQuietWhenTheApplicationStops(CapturedOutput output) {
+        runner.run(context -> {
+        });
+        assertThat(output).doesNotContain("fetchwise report:");
     }
 }

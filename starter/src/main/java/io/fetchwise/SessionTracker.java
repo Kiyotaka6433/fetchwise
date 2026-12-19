@@ -1,5 +1,6 @@
 package io.fetchwise;
 
+import io.fetchwise.FetchwiseReport.Finding;
 import io.fetchwise.context.CallContext;
 import io.fetchwise.model.AssociationPath;
 import io.fetchwise.predict.FanoutStats;
@@ -33,12 +34,23 @@ final class SessionTracker {
     private final Predictor predictor;
     private final FetchwiseMetrics metrics;
     private final FanoutStats fanout;
+    private final FetchwiseReport report;
+    private final int lazyBatchSize;
+    private final int announceAt;
     private final Map<Session, State> open = new IdentityHashMap<>();
 
-    SessionTracker(Predictor predictor, FetchwiseMetrics metrics, FanoutStats fanout) {
+    /**
+     * @param lazyBatchSize Hibernate's batch size for lazy loads, to turn loads into queries
+     * @param announceAt    log an N+1 once, when this many calls have shown it; 0 never logs
+     */
+    SessionTracker(Predictor predictor, FetchwiseMetrics metrics, FanoutStats fanout, FetchwiseReport report,
+                   int lazyBatchSize, int announceAt) {
         this.predictor = predictor;
         this.metrics = metrics;
         this.fanout = fanout;
+        this.report = report;
+        this.lazyBatchSize = lazyBatchSize;
+        this.announceAt = announceAt;
     }
 
     /** What one session has seen so far. */
@@ -104,6 +116,8 @@ final class SessionTracker {
             return;
         }
         long start = System.nanoTime();
+        // Values already counted as a lazy load: two calls may have returned the same entities.
+        Set<Object> counted = Collections.newSetFromMap(new IdentityHashMap<>());
         try {
             for (CallRecord record : state.records) {
                 for (Pending pending : record.pending) {
@@ -129,6 +143,12 @@ final class SessionTracker {
                     if (used) {
                         metrics.labelsUsed.incrementAndGet();
                     }
+                    int loads = used ? pending.newLoads(record.roots, state.prefetched, counted) : 0;
+                    Finding found = report.add(record.key(pending.path), used,
+                            (loads + lazyBatchSize - 1) / lazyBatchSize, announceAt);
+                    if (found != null) {
+                        log.info("N+1 queries: {}", found);
+                    }
                 }
             }
         } catch (RuntimeException e) {
@@ -146,10 +166,25 @@ final class SessionTracker {
         final CallContext context;
         final List<?> roots;
         final List<Pending> pending = new ArrayList<>();
+        final String rootName;
+        final boolean paged;
 
-        CallRecord(CallContext context, List<?> roots) {
+        CallRecord(CallContext context, List<?> roots, String rootName, boolean paged) {
             this.context = context;
             this.roots = roots;
+            this.rootName = rootName;
+            this.paged = paged;
+        }
+
+        FetchwiseReport.Key key(AssociationPath path) {
+            String site = context.callSite();
+            int at = site.indexOf('@');
+            int collections = 0;
+            for (AssociationPath p = path; p != null; p = p.parent()) {
+                collections += p.isCollection() ? 1 : 0;
+            }
+            return new FetchwiseReport.Key(site.substring(0, at), site.substring(at + 1), context.endpoint(),
+                    rootName, path.path(), collections, paged);
         }
     }
 
@@ -166,8 +201,25 @@ final class SessionTracker {
      * {@code userFavorited.articleFavorited} as used.
      */
     record Pending(AssociationPath path, List<Object> owners) {
+        private List<?> candidates(List<?> roots) {
+            return owners.isEmpty() ? path.owners(roots) : owners;
+        }
+
+        /** Distinct values the app loaded that no earlier call has counted; adds them to {@code counted}. */
+        int newLoads(List<?> roots, Set<Object> prefetched, Set<Object> counted) {
+            int loads = 0;
+            for (Object owner : candidates(roots)) {
+                Object value = path.read(owner);
+                if (value != null && value != AssociationPath.UNREACHABLE && Hibernate.isInitialized(value)
+                        && !prefetched.contains(value) && counted.add(value)) {
+                    loads++;
+                }
+            }
+            return loads;
+        }
+
         Label label(List<?> roots, Set<Object> prefetched) {
-            List<?> candidates = owners.isEmpty() ? path.owners(roots) : owners;
+            List<?> candidates = candidates(roots);
             int total = 0;
             int used = 0;
             int ours = 0;

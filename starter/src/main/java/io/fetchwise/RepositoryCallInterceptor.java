@@ -13,6 +13,7 @@ import io.fetchwise.predict.FanoutStats;
 import io.fetchwise.predict.Predictor;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -28,6 +29,7 @@ import org.hibernate.Session;
 import org.hibernate.proxy.HibernateProxy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.Pageable;
 import org.springframework.orm.jpa.EntityManagerHolder;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -36,7 +38,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * candidate path whether to prefetch, runs the prefetches, and hands the paths it left lazy to the
  * {@link SessionTracker} for labelling.
  */
-public final class RepositoryCallInterceptor implements MethodInterceptor {
+public final class RepositoryCallInterceptor {
 
     private static final Logger log = LoggerFactory.getLogger(RepositoryCallInterceptor.class);
 
@@ -55,7 +57,7 @@ public final class RepositoryCallInterceptor implements MethodInterceptor {
 
     public RepositoryCallInterceptor(EntityManagerFactory emf, FetchwiseProperties properties, EntityModel model,
                                      Prefetcher prefetcher, Predictor predictor, DecisionRule rule,
-                                     ContextResolver resolver, FetchwiseMetrics metrics) {
+                                     ContextResolver resolver, FetchwiseMetrics metrics, FetchwiseReport report) {
         this.emf = emf;
         this.properties = properties;
         this.model = model;
@@ -64,13 +66,18 @@ public final class RepositoryCallInterceptor implements MethodInterceptor {
         this.rule = rule;
         this.resolver = resolver;
         this.metrics = metrics;
-        this.tracker = new SessionTracker(predictor, metrics, fanout);
+        this.tracker = new SessionTracker(predictor, metrics, fanout, report, rule.lazyBatchSize(),
+                properties.getMode() == Mode.OBSERVE ? properties.getMinObservations() : 0);
         this.staticPaths = Set.copyOf(properties.getStaticPaths());
         this.seeded = properties.getSeed() != 0 ? new Random(properties.getSeed()) : null;
     }
 
-    @Override
-    public Object invoke(MethodInvocation invocation) throws Throwable {
+    /** The advice for one repository. */
+    MethodInterceptor forRepository(Class<?> repository) {
+        return invocation -> invoke(repository, invocation);
+    }
+
+    private Object invoke(Class<?> repository, MethodInvocation invocation) throws Throwable {
         if (properties.getMode() == Mode.OFF) {
             return invocation.proceed();
         }
@@ -88,7 +95,7 @@ public final class RepositoryCallInterceptor implements MethodInterceptor {
             if (roots.isEmpty()) {
                 return result;
             }
-            Class<?> rootClass = Hibernate.getClass(roots.getFirst());
+            Class<?> rootClass = Hibernate.getClass(roots.get(0));
             List<AssociationPath> paths = model.pathsFor(rootClass);
             if (paths.isEmpty()) {
                 return result;
@@ -97,12 +104,13 @@ public final class RepositoryCallInterceptor implements MethodInterceptor {
             roots.removeIf(r -> Hibernate.getClass(r) != rootClass);
             metrics.trackedCalls.incrementAndGet();
 
-            CallContext context = resolver.resolve(invocation.getMethod(), roots.size());
+            CallContext context = resolver.resolve(repository, invocation.getMethod(), roots.size());
             boolean explore = properties.getMode() != Mode.STATIC && nextDouble() < properties.getExploration();
             if (explore) {
                 metrics.exploreCalls.incrementAndGet();
             }
-            CallRecord record = new CallRecord(context, List.copyOf(roots));
+            CallRecord record = new CallRecord(context, List.copyOf(roots), rootName,
+                    isPaged(invocation.getMethod()));
 
             // Paths come parent-first, so a depth-2 decision sees what its parent's prefetch loaded.
             Map<AssociationPath, Pending> leftLazy = new HashMap<>();
@@ -204,6 +212,15 @@ public final class RepositoryCallInterceptor implements MethodInterceptor {
                         labels), parentLoads, childLoads, Prefetcher.chainStatements(path));
             }
         };
+    }
+
+    private static boolean isPaged(Method method) {
+        for (Class<?> type : method.getParameterTypes()) {
+            if (Pageable.class.isAssignableFrom(type)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private EntityManager boundEntityManager() {
