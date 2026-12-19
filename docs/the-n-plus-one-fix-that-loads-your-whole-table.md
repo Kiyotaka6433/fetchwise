@@ -28,6 +28,9 @@ purchases each, for one page of 20:
 
 (It is 121 and not 120 because Spring Data reads one customer more, to know whether there is a next page.)
 
+I measured all rows on Hibernate 7.4.13 with H2. For the second one I switched the old behaviour back on with the query hint
+that Hibernate provides for it, `org.hibernate.limitInMemory`.
+
 In the second row, the "fix" reads all customers and all purchases to show 20 of them. It looks perfect in the query log.
 
 ## Why

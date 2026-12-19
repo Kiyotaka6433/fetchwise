@@ -81,6 +81,7 @@ class ReportTest {
         long authorsLoaded = queries.entitiesLoaded(Fixture.Author.class, () -> emf.unwrap(SessionFactory.class).inSession(session -> session
                 .createQuery("select a from Author a left join fetch a.books order by a.id", Object.class)
                 .setMaxResults(5).getResultList()));
+        assertThat(authorsLoaded).isIn(5L, 10L);        // the page, or every author
         library.pagedBookCounts(0, 5);
         assertThat(report.findings()).singleElement().extracting(Finding::suggestion).asString()
                 .contains(authorsLoaded == 5 ? "@EntityGraph" : "default_batch_fetch_size")
