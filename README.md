@@ -3,7 +3,7 @@
 [![build](https://github.com/Kiyotaka6433/fetchwise/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Kiyotaka6433/fetchwise/actions/workflows/ci.yml)
 
 fetchwise finds the N+1 queries in a Spring Data JPA application, tells you which endpoint and which
-line of code cause them and how to fix each one. If you would rather not fix them by hand, it can
+method cause them and how to fix each one. If you would rather not fix them by hand, it can
 also prefetch the missing associations itself, learning which ones each endpoint really reads.
 
 It needs no code changes. It runs on Java 17 or newer, with Spring Boot 3.5 or 4 and Hibernate.
@@ -251,9 +251,9 @@ warm-up requests (H2, in-process). Conduit's requests label about 2.7 times as m
 takes a few milliseconds. In the three PostgreSQL runs it was 180 to 230 µs on PetClinic and 370 to
 450 µs on Conduit.
 
-The report did not change that: in runs alternating the code before and after it on the same laptop, the
-medians were 214 to 237 µs before and 216 µs after on PetClinic, and 385 to 424 µs before and 316 to
-505 µs after on Conduit. The spread is the laptop, not the report.
+Adding the report made no difference that these runs could show. Alternating the code before and after
+it, twice each, gave medians of 214 and 237 µs before and 216 and 216 µs after on PetClinic, and 385 and
+424 µs before and 316 and 505 µs after on Conduit. Two runs each, this far apart, can't rule out a small cost.
 
 Timing each step inside a real run showed that most of it is building the call context: finding
 the calling frames and reading the request. Two changes brought PetClinic's median down in a short
@@ -282,7 +282,8 @@ the context per handler method is the obvious next step.
 
 ## Adding it
 
-Version 0.1.0 is not on Maven Central yet. Until it is, build it into your local Maven repository:
+Version 0.1.0 is not on Maven Central yet. Until it is, build it into your local Maven repository
+(JDK 17 is enough for this):
 
 ```powershell
 ./gradlew :starter:publishToMavenLocal
