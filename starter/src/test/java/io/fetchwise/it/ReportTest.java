@@ -6,6 +6,7 @@ import io.fetchwise.FetchwiseReport;
 import io.fetchwise.FetchwiseReport.Finding;
 import io.fetchwise.it.Fixture.Library;
 import jakarta.persistence.EntityManagerFactory;
+import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -76,10 +77,18 @@ class ReportTest {
     }
 
     @Test
-    void anEntityGraphIsNotSuggestedWhereItWouldPageInMemoryOrJoinTwoLists() {
+    void anEntityGraphIsSuggestedForAPageOnlyIfHibernateLimitsItInSql() {
+        long authorsLoaded = queries.entitiesLoaded(Fixture.Author.class, () -> emf.unwrap(SessionFactory.class).inSession(session -> session
+                .createQuery("select a from Author a left join fetch a.books order by a.id", Object.class)
+                .setMaxResults(5).getResultList()));
         library.pagedBookCounts(0, 5);
         assertThat(report.findings()).singleElement().extracting(Finding::suggestion).asString()
-                .contains("default_batch_fetch_size").doesNotContain("@EntityGraph");
+                .contains(authorsLoaded == 5 ? "@EntityGraph" : "default_batch_fetch_size")
+                .doesNotContain(authorsLoaded == 5 ? "default_batch_fetch_size" : "@EntityGraph");
+    }
+
+    @Test
+    void anEntityGraphIsNotSuggestedWhereItWouldJoinTwoLists() {
         library.reviewCounts();
         assertThat(report.findings()).filteredOn(f -> f.association().equals("Author.books.reviews"))
                 .singleElement().extracting(Finding::suggestion).asString()

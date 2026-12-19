@@ -24,7 +24,7 @@ is from Spring PetClinic with its associations set to LAZY, shortened to three o
 fetchwise report: 7 N+1 query patterns
 1. OwnerRepository.findByLastNameStartingWith, called from OwnerController.findPaginatedForOwnersLastName [GET /owners?lastName,page]
     loads Owner.pets one piece at a time: 4.8 extra queries per call (973 of 973 calls read it)
-    fix: set spring.jpa.properties.hibernate.default_batch_fetch_size (an entity graph would cut the page in memory)
+    fix: @EntityGraph(attributePaths = "pets") on OwnerRepository.findByLastNameStartingWith
 3. OwnerRepository.findById, called from OwnerController.findOwner [GET /owners/{ownerId}]
     loads Owner.pets.visits one piece at a time: 2.6 extra queries per call (2118 of 2118 calls read it)
     fix: set spring.jpa.properties.hibernate.default_batch_fetch_size (an entity graph would join two collections and multiply the rows)
@@ -41,6 +41,10 @@ full list is a bean, so a test can fail when someone adds a new N+1:
 
 assertThat(report.findings()).isEmpty();
 ```
+
+The advice depends on your Hibernate version. For finding 1, a list on a paged query, it suggests batch
+fetching before Hibernate 7.4, because an entity graph
+[would load the whole table](docs/the-n-plus-one-fix-that-loads-your-whole-table.md) there.
 
 To put an `@EntityGraph` on an inherited method such as `findById`, declare the method again in your
 repository interface.

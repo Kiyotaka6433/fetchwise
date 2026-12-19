@@ -5,6 +5,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.hibernate.Version;
 
 /**
  * The N+1 queries seen so far: which repository call returned the entities, who called it, which
@@ -19,6 +22,8 @@ public final class FetchwiseReport {
 
     /** Endpoint names include query parameter names, which clients choose, so the table is capped. */
     static final int MAX_KEYS = 20_000;
+
+    private static final boolean LIMITS_JOINED_LISTS_IN_SQL = limitsJoinedListsInSql(Version.getVersionString());
 
     private final Map<Key, Stats> stats = new ConcurrentHashMap<>();
 
@@ -113,17 +118,30 @@ public final class FetchwiseReport {
     }
 
     /**
-     * An entity graph joins the association into the query. That is wrong in two cases: with a page
-     * Hibernate would fetch every row and cut the page in memory, and two joined lists fail or multiply rows.
+     * Since 7.4 Hibernate puts the limit of a query that joins a list into a subquery. Older versions fetch
+     * every row and cut the page in memory. An unreadable version counts as old, which is the safe advice.
+     */
+    static boolean limitsJoinedListsInSql(String hibernateVersion) {
+        Matcher m = Pattern.compile("(\\d{1,4})\\.(\\d{1,4})").matcher(hibernateVersion);
+        if (!m.lookingAt()) {
+            return false;
+        }
+        int major = Integer.parseInt(m.group(1));
+        return major > 7 || major == 7 && Integer.parseInt(m.group(2)) >= 4;
+    }
+
+    /**
+     * An entity graph joins the association into the query. That is wrong for two lists, which fail or
+     * multiply rows, and for a list on a paged query before Hibernate 7.4.
      */
     private static String suggestion(Key key) {
         if (key.collections() > 1) {
             return "set spring.jpa.properties.hibernate.default_batch_fetch_size (an entity graph would join two"
                     + " collections and multiply the rows)";
         }
-        if (key.collections() == 1 && key.paged()) {
-            return "set spring.jpa.properties.hibernate.default_batch_fetch_size (an entity graph would cut the page"
-                    + " in memory)";
+        if (key.collections() == 1 && key.paged() && !LIMITS_JOINED_LISTS_IN_SQL) {
+            return "set spring.jpa.properties.hibernate.default_batch_fetch_size (before Hibernate 7.4 an entity"
+                    + " graph would load every row and cut the page in memory)";
         }
         return "@EntityGraph(attributePaths = \"" + key.path() + "\") on " + key.repositoryMethod();
     }

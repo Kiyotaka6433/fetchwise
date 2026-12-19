@@ -39,6 +39,16 @@ class FetchwiseReportTest {
     }
 
     @Test
+    void hibernateLimitsJoinedListsInSqlSince74() {
+        for (String version : new String[] {"7.4.0.Final", "7.4.13.Final", "7.10.1.Final", "8.0.0.Beta1"}) {
+            assertThat(FetchwiseReport.limitsJoinedListsInSql(version)).as(version).isTrue();
+        }
+        for (String version : new String[] {"6.6.40.Final", "7.0.0.Final", "7.3.9.Final", "[WORKING]", ""}) {
+            assertThat(FetchwiseReport.limitsJoinedListsInSql(version)).as(version).isFalse();
+        }
+    }
+
+    @Test
     void theTableStopsGrowing() {
         for (int i = 0; i < FetchwiseReport.MAX_KEYS + 10; i++) {
             report.add(key("p" + i), true, 5, 0);

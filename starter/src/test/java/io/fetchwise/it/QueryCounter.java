@@ -20,6 +20,12 @@ final class QueryCounter {
         return stats.getPrepareStatementCount() - before;
     }
 
+    long entitiesLoaded(Class<?> entity, Runnable block) {
+        long before = stats.getEntityStatistics(entity.getName()).getLoadCount();
+        block.run();
+        return stats.getEntityStatistics(entity.getName()).getLoadCount() - before;
+    }
+
     long flushes(Runnable block) {
         long before = stats.getFlushCount();
         block.run();
