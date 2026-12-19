@@ -7,22 +7,26 @@ plugins {
 subprojects {
     apply(plugin = "java")
 
-    group = "io.fetchwise"
-    version = "0.1.0-SNAPSHOT"
+    group = "io.github.kiyotaka6433"
+    version = "0.1.0"
 
     repositories {
         mavenCentral()
     }
 
-    // Compile for Java 25 (LTS) whatever newer JDK runs the build.
+    // The starter runs on Java 17, like Spring Boot itself. The benchmark apps use Java 25.
+    val javaRelease = if (name == "starter" || name == "compat-boot3") 17 else 25
     tasks.withType<JavaCompile>().configureEach {
-        options.release.set(25)
+        options.release.set(javaRelease)
         options.encoding = "UTF-8"
         options.compilerArgs.add("-parameters")
     }
 
     dependencies {
-        "implementation"(platform(SpringBootPlugin.BOM_COORDINATES))
+        // The starter and its Boot 3 check choose their own Spring Boot version.
+        if (name != "starter" && name != "compat-boot3") {
+            "implementation"(platform(SpringBootPlugin.BOM_COORDINATES))
+        }
         "testImplementation"("org.junit.jupiter:junit-jupiter")
         "testRuntimeOnly"("org.junit.platform:junit-platform-launcher")
     }
