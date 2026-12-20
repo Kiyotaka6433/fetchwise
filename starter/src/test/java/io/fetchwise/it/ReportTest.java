@@ -43,7 +43,7 @@ class ReportTest {
             assertThat(f.calledFrom()).isEqualTo("Fixture$Library.load");
             assertThat(f.association()).isEqualTo("Author.books");
             assertThat(f.calls()).isEqualTo(4);
-            assertThat(f.callsThatReadIt()).isEqualTo(4);
+            assertThat(f.affectedCalls()).isEqualTo(4);
             assertThat(f.extraQueries()).isEqualTo(40);
             assertThat(f.avoidableQueries()).isEqualTo(36);
             assertThat(f.suggestion()).contains("@EntityGraph(attributePaths = \"books\")");

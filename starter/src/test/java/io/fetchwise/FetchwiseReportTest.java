@@ -23,6 +23,12 @@ class FetchwiseReportTest {
     }
 
     @Test
+    void callersReadLikeMethods() {
+        assertThat(FetchwiseReport.withoutLambda("Fixture$Loops.lambda$oneByOne$0:12")).isEqualTo("Fixture$Loops.oneByOne:12");
+        assertThat(FetchwiseReport.withoutLambda("Fixture$Library.load")).isEqualTo("Fixture$Library.load");
+    }
+
+    @Test
     void aFindingIsAnnouncedOnceOnTheCallThatReachesTheThreshold() {
         assertThat(report.add(key("pets"), true, 10, 2)).isNull();
         assertThat(report.add(key("pets"), false, 0, 2)).isNull();

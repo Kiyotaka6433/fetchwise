@@ -51,6 +51,8 @@ public final class RepositoryCallInterceptor {
     private final ContextResolver resolver;
     private final SessionTracker tracker;
     private final FetchwiseMetrics metrics;
+    /** Null outside OBSERVE mode. */
+    private final RepeatedQueries repeated;
     private final Set<String> staticPaths;
     private final Random seeded;
     private final FanoutStats fanout = new FanoutStats();
@@ -66,8 +68,10 @@ public final class RepositoryCallInterceptor {
         this.rule = rule;
         this.resolver = resolver;
         this.metrics = metrics;
-        this.tracker = new SessionTracker(predictor, metrics, fanout, report, rule.lazyBatchSize(),
-                properties.getMode() == Mode.OBSERVE ? properties.getMinObservations() : 0);
+        boolean observe = properties.getMode() == Mode.OBSERVE;
+        int announceAt = observe ? properties.getMinObservations() : 0;
+        this.tracker = new SessionTracker(predictor, metrics, fanout, report, rule.lazyBatchSize(), announceAt);
+        this.repeated = observe ? new RepeatedQueries(resolver, report, metrics, announceAt) : null;
         this.staticPaths = Set.copyOf(properties.getStaticPaths());
         this.seeded = properties.getSeed() != 0 ? new Random(properties.getSeed()) : null;
     }
@@ -87,10 +91,26 @@ public final class RepositoryCallInterceptor {
             metrics.skippedNoSession.incrementAndGet();
             return invocation.proceed();
         }
+        RepeatedQueries.Open queries = null;
+        int ranBefore = 0;
+        if (repeated != null) {
+            long before = System.nanoTime();
+            try {
+                queries = repeated.before(em.unwrap(Session.class), invocation.getMethod());
+                ranBefore = queries == null ? 0 : queries.statements();
+            } catch (RuntimeException e) {
+                metrics.errors.incrementAndGet();
+                log.warn("fetchwise could not watch a call for repeated queries", e);
+            }
+            metrics.overheadNanos.addAndGet(System.nanoTime() - before);
+        }
         Object result = invocation.proceed();
         long start = System.nanoTime();
         long prefetchTime = 0;
         try {
+            if (queries != null && queries.statements() > ranBefore) {
+                queries.add(repository, invocation.getMethod(), invocation.getArguments());
+            }
             List<Object> roots = roots(result);
             if (roots.isEmpty()) {
                 return result;
@@ -265,6 +285,6 @@ public final class RepositoryCallInterceptor {
     }
 
     int openSessions() {
-        return tracker.openSessions();
+        return tracker.openSessions() + (repeated == null ? 0 : repeated.openSessions());
     }
 }

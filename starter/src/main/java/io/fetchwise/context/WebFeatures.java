@@ -21,6 +21,11 @@ final class WebFeatures {
     private WebFeatures() {
     }
 
+    /** The same object for the whole of one request. */
+    static Object currentRequest() {
+        return RequestContextHolder.getRequestAttributes();
+    }
+
     /** Adds request features and returns the endpoint name. */
     static String addTo(List<String> features) {
         RequestAttributes attributes = RequestContextHolder.getRequestAttributes();

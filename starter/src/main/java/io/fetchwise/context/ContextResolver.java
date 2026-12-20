@@ -1,9 +1,11 @@
 package io.fetchwise.context;
 
+import java.lang.StackWalker.StackFrame;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.util.ClassUtils;
 
 /**
@@ -82,15 +84,40 @@ public final class ContextResolver {
         return new CallContext(callSite, endpoint, features);
     }
 
+    /**
+     * Who is calling a repository method right now.
+     *
+     * @param frames   up to three application frames with line numbers, innermost first
+     * @param endpoint as in {@link CallContext}
+     * @param request  an object that stands for the current HTTP request, or null outside one
+     */
+    public record Caller(List<String> frames, String endpoint, Object request) {
+    }
+
+    public Caller caller() {
+        List<String> frames = walker.walk(stream -> applicationFrames(stream, 3)
+                .map(f -> name(f) + (f.getLineNumber() > 0 ? ":" + f.getLineNumber() : ""))
+                .collect(Collectors.toList()));
+        return WEB ? new Caller(frames, WebFeatures.addTo(new ArrayList<>()), WebFeatures.currentRequest())
+                : new Caller(frames, "none", null);
+    }
+
     /** Up to {@code limit} application frames, innermost first, stopping at the servlet boundary. */
     List<String> applicationFrames(int limit) {
-        return walker.walk(stream -> stream
-                .limit(MAX_FRAMES)
+        return walker.walk(stream -> applicationFrames(stream, limit)
+                .map(ContextResolver::name)
+                .collect(Collectors.toList()));
+    }
+
+    private Stream<StackFrame> applicationFrames(Stream<StackFrame> stack, int limit) {
+        return stack.limit(MAX_FRAMES)
                 .takeWhile(f -> !isBoundary(f.getClassName()))
                 .filter(f -> isApplication(f.getClassName()))
-                .limit(limit)
-                .map(f -> simpleName(f.getClassName()) + "." + f.getMethodName())
-                .collect(Collectors.toList()));
+                .limit(limit);
+    }
+
+    private static String name(StackFrame frame) {
+        return simpleName(frame.getClassName()) + "." + frame.getMethodName();
     }
 
     private static boolean isBoundary(String className) {

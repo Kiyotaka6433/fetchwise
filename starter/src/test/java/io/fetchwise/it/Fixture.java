@@ -78,6 +78,9 @@ public final class Fixture {
     }
 
     public interface BookRepository extends JpaRepository<Book, Long> {
+        List<Book> findByAuthor(Author author);
+
+        List<Book> findByAuthor(Author author, Pageable page);
     }
 
     public interface AuthorRepository extends JpaRepository<Author, Long> {
@@ -89,6 +92,114 @@ public final class Fixture {
     }
 
     public interface PublisherRepository extends JpaRepository<Publisher, Long> {
+        long countByNameStartingWith(String prefix);
+
+        org.springframework.data.domain.Slice<Publisher> findAllBy(Pageable page);
+
+        @org.springframework.data.jpa.repository.Modifying
+        @org.springframework.data.jpa.repository.Query("update Publisher p set p.name = :name where p.id = :id")
+        int rename(@org.springframework.data.repository.query.Param("id") long id,
+                   @org.springframework.data.repository.query.Param("name") String name);
+    }
+
+    /** Repository calls in loops: the N+1 that no association shows. */
+    @Service
+    public static class Loops {
+        @PersistenceContext EntityManager em;
+        final AuthorRepository authors;
+        final BookRepository books;
+        final PublisherRepository publishers;
+
+        Loops(AuthorRepository authors, BookRepository books, PublisherRepository publishers) {
+            this.authors = authors;
+            this.books = books;
+            this.publishers = publishers;
+        }
+
+        private List<Long> ids() {
+            return em.createQuery("select p.id from Publisher p order by p.id", Long.class).getResultList();
+        }
+
+        @Transactional(readOnly = true)
+        public void sameQuery(int times) {
+            for (int i = 0; i < times; i++) {
+                publishers.countByNameStartingWith("p");
+            }
+        }
+
+        @Transactional(readOnly = true)
+        public int oneByOne(int count) {
+            return ids().stream().limit(count).mapToInt(id -> publishers.findById(id).orElseThrow().getName().length()).sum();
+        }
+
+        /** The second round finds every publisher in the persistence context. */
+        @Transactional(readOnly = true)
+        public void sameTwoAgainAndAgain() {
+            List<Long> ids = ids().subList(0, 2);
+            for (int i = 0; i < 10; i++) {
+                ids.forEach(publishers::findById);
+            }
+        }
+
+        @Transactional(readOnly = true)
+        public void threeSeparateLines() {
+            publishers.countByNameStartingWith("a");
+            publishers.countByNameStartingWith("b");
+            publishers.countByNameStartingWith("c");
+        }
+
+        /** One helper, called once from each of three places: no loop. */
+        @Transactional(readOnly = true)
+        public void helperFromThreePlaces() {
+            startingWith("a");
+            startingWith("b");
+            startingWith("c");
+        }
+
+        @Transactional(readOnly = true)
+        public void helperFromThreePlacesWithOneValue() {
+            startingWith("a");
+            startingWith("a");
+            startingWith("a");
+        }
+
+        private long startingWith(String prefix) {
+            return publishers.countByNameStartingWith(prefix);
+        }
+
+        @Transactional(readOnly = true)
+        public void pageByPage() {
+            Pageable page = Pageable.ofSize(5);
+            while (page.isPaged()) {
+                page = publishers.findAllBy(page).nextPageable();
+            }
+        }
+
+        @Transactional(readOnly = true)
+        public void firstBookOfEachAuthor() {
+            for (Author author : authors.findAll()) {
+                books.findByAuthor(author, Pageable.ofSize(1));
+            }
+        }
+
+        @Transactional
+        public void writes() {
+            for (Long id : ids()) {
+                publishers.rename(id, "x");
+            }
+            for (int i = 0; i < 5; i++) {
+                publishers.save(new Publisher());
+            }
+            publishers.flush();
+        }
+
+        /** The entities' own {@code equals} must not run: it may load things or fail. */
+        @Transactional(readOnly = true)
+        public void booksOfEachAuthor() {
+            for (Author author : authors.findAll()) {
+                books.findByAuthor(author);
+            }
+        }
     }
 
     @Service

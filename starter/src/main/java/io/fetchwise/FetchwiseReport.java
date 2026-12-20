@@ -7,16 +7,18 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.hibernate.Version;
 
 /**
- * The N+1 queries seen so far: which repository call returned the entities, who called it, which
- * association was then loaded piece by piece, and what would fix it.
+ * The N+1 queries seen so far, who causes them and what would fix each one. There are two kinds: an
+ * association loaded piece by piece after a repository call, and a repository method called in a loop.
  *
- * <p>It is filled when a Hibernate session ends, from the paths that were left lazy, so it is complete
- * only in {@link FetchwiseProperties.Mode#OBSERVE}; in the other modes it lists what is still lazy
- * after prefetching. Query counts are worked out from the entities that got loaded, not read from the
- * database. An association loaded by an explicit query of the application is counted as a lazy load.
+ * <p>It is filled when a Hibernate session ends and is complete only in
+ * {@link FetchwiseProperties.Mode#OBSERVE}. The other modes list the associations that are still lazy
+ * after prefetching, and no repeated calls. Query counts for associations are worked out from the
+ * entities that got loaded, not read from the database, and an association loaded by an explicit query
+ * of the application counts as a lazy load.
  */
 public final class FetchwiseReport {
 
@@ -26,10 +28,15 @@ public final class FetchwiseReport {
     private static final boolean LIMITS_JOINED_LISTS_IN_SQL = limitsJoinedListsInSql(Version.getVersionString());
 
     private final Map<Key, Stats> stats = new ConcurrentHashMap<>();
+    private final Map<RepeatKey, Stats> repeats = new ConcurrentHashMap<>();
 
     /** @param collections how many of the path's hops are collections */
     record Key(String repositoryMethod, String calledFrom, String endpoint, String entity, String path,
                int collections, boolean paged) {
+    }
+
+    /** A line of the application that calls a repository method. */
+    record RepeatKey(String repositoryMethod, String calledFrom, String endpoint) {
     }
 
     private static final class Stats {
@@ -37,6 +44,20 @@ public final class FetchwiseReport {
         long used;
         long queries;
         long avoidable;
+        /** For repeated queries: the arguments were not always the same. */
+        boolean varied;
+
+        /** Whether this brought the uses to {@code announceAt}. */
+        boolean add(boolean used, long queries, int announceAt) {
+            calls++;
+            if (!used) {
+                return false;
+            }
+            this.used++;
+            this.queries += queries;
+            avoidable += Math.max(0, queries - 1);
+            return this.used == announceAt && avoidable > 0;
+        }
     }
 
     /**
@@ -44,59 +65,99 @@ public final class FetchwiseReport {
      * on the call that brings its uses to {@code announceAt}, and null otherwise.
      */
     Finding add(Key key, boolean used, long queries, int announceAt) {
-        Stats s = stats.get(key);
+        Stats s = statsFor(stats, key);
         if (s == null) {
-            if (stats.size() >= MAX_KEYS) {
-                return null;
-            }
-            s = stats.computeIfAbsent(key, k -> new Stats());
+            return null;
         }
         synchronized (s) {
-            s.calls++;
-            if (!used) {
-                return null;
-            }
-            s.used++;
-            s.queries += queries;
-            s.avoidable += Math.max(0, queries - 1);
-            return s.used == announceAt && s.avoidable > 0 ? finding(key, s) : null;
+            return s.add(used, queries, announceAt) ? finding(key, s) : null;
         }
     }
 
     /**
-     * One association loaded with more queries than it needs.
+     * Adds one request or transaction in which this line ran queries.
      *
-     * @param endpoint         the HTTP endpoint with its parameter names, or "none" outside a request
-     * @param calls            times the repository method was called from here with this association lazy
-     * @param callsThatReadIt  how many of those calls went on to read it
-     * @param extraQueries     lazy-loading queries those calls caused, after Hibernate's batching
-     * @param avoidableQueries how many fewer it would be with one query per call
+     * @param queries how many of them were a loop, 0 for none
+     * @param varied  whether their arguments differed
      */
-    public record Finding(String repositoryMethod, String calledFrom, String endpoint, String association,
-                          long calls, long callsThatReadIt, long extraQueries, long avoidableQueries,
+    Finding addRepeats(RepeatKey key, long queries, boolean varied, int announceAt) {
+        Stats s = statsFor(repeats, key);
+        if (s == null) {
+            return null;
+        }
+        synchronized (s) {
+            s.varied |= varied && queries > 0;
+            return s.add(queries > 0, queries, announceAt) ? finding(key, s) : null;
+        }
+    }
+
+    /** Null once the table is full. */
+    private static <K> Stats statsFor(Map<K, Stats> table, K key) {
+        Stats s = table.get(key);
+        return s != null || table.size() >= MAX_KEYS ? s : table.computeIfAbsent(key, k -> new Stats());
+    }
+
+    public enum Kind {
+        /** An association read after the call, loaded with one query per entity or batch. */
+        LAZY_ASSOCIATION,
+        /** The same line runs a repository method again and again with the same arguments. */
+        SAME_QUERY,
+        /** The same line runs a repository method once for each of several values. */
+        QUERY_PER_VALUE
+    }
+
+    /**
+     * One place that runs more queries than it needs.
+     *
+     * @param calledFrom       the application method; for a repeated query with its line number
+     * @param endpoint         the HTTP endpoint with its parameter names, or "none" outside a request
+     * @param association      the association loaded piece by piece, or null for a repeated query
+     * @param calls            for an association, calls of the repository method from here that left it lazy;
+     *                         for a repeated query, requests or transactions in which this line ran it
+     * @param affectedCalls    how many of those went on to read the association, or repeated the query
+     * @param extraQueries     the queries that loaded the association, or the repeated ones, over all calls
+     * @param avoidableQueries how many fewer it would be with one query per affected call
+     */
+    public record Finding(Kind kind, String repositoryMethod, String calledFrom, String endpoint, String association,
+                          long calls, long affectedCalls, long extraQueries, long avoidableQueries,
                           String suggestion) {
 
         @Override
         public String toString() {
-            return String.format(Locale.ROOT, "%s, called from %s%s%n"
-                            + "    loads %s one piece at a time: %.1f extra queries per call (%d of %d calls read it)%n"
-                            + "    fix: %s",
-                    repositoryMethod, calledFrom, endpoint.equals("none") ? "" : " [" + endpoint + "]",
-                    association, extraQueries / (double) callsThatReadIt, callsThatReadIt, calls, suggestion);
+            boolean request = !endpoint.equals("none");
+            double each = extraQueries / (double) affectedCalls;
+            String unit = request ? "request" : "transaction";
+            String what = switch (kind) {
+                case LAZY_ASSOCIATION -> String.format(Locale.ROOT,
+                        "loads %s one piece at a time: %.1f extra queries per call (%d of %d calls read it)",
+                        association, each, affectedCalls, calls);
+                case SAME_QUERY -> String.format(Locale.ROOT, "runs the same query %.1f times per %s (%d of %d %ss)",
+                        each, unit, affectedCalls, calls, unit);
+                case QUERY_PER_VALUE -> String.format(Locale.ROOT, "runs one query per value: %.1f per %s (%d of %d %ss)",
+                        each, unit, affectedCalls, calls, unit);
+            };
+            return String.format(Locale.ROOT, "%s, called from %s%s%n    %s%n    fix: %s",
+                    repositoryMethod, calledFrom, request ? " [" + endpoint + "]" : "", what, suggestion);
         }
     }
 
     /** Findings with at least one avoidable query, the most wasteful first. */
     public List<Finding> findings() {
-        return stats.entrySet().stream()
-                .map(e -> {
-                    synchronized (e.getValue()) {
-                        return finding(e.getKey(), e.getValue());
-                    }
-                })
+        return Stream.concat(
+                        stats.entrySet().stream().map(e -> {
+                            synchronized (e.getValue()) {
+                                return finding(e.getKey(), e.getValue());
+                            }
+                        }),
+                        repeats.entrySet().stream().map(e -> {
+                            synchronized (e.getValue()) {
+                                return finding(e.getKey(), e.getValue());
+                            }
+                        }))
                 .filter(f -> f.avoidableQueries() > 0)
                 .sorted(Comparator.comparingLong(Finding::avoidableQueries).reversed()
-                        .thenComparing(Finding::repositoryMethod).thenComparing(Finding::association)
+                        .thenComparing(Finding::repositoryMethod)
+                        .thenComparing(Finding::association, Comparator.nullsFirst(Comparator.naturalOrder()))
                         .thenComparing(Finding::calledFrom).thenComparing(Finding::endpoint))
                 .toList();
     }
@@ -104,11 +165,22 @@ public final class FetchwiseReport {
     /** Forgets everything, e.g. between two tests. */
     public void reset() {
         stats.clear();
+        repeats.clear();
     }
 
     private static Finding finding(Key key, Stats s) {
-        return new Finding(key.repositoryMethod(), key.calledFrom(), readable(key.endpoint()), key.entity() + "." + key.path(),
-                s.calls, s.used, s.queries, s.avoidable, suggestion(key));
+        return new Finding(Kind.LAZY_ASSOCIATION, key.repositoryMethod(), withoutLambda(key.calledFrom()), readable(key.endpoint()),
+                key.entity() + "." + key.path(), s.calls, s.used, s.queries, s.avoidable, suggestion(key));
+    }
+
+    private static Finding finding(RepeatKey key, Stats s) {
+        return new Finding(s.varied ? Kind.QUERY_PER_VALUE : Kind.SAME_QUERY, key.repositoryMethod(), withoutLambda(key.calledFrom()),
+                readable(key.endpoint()), null, s.calls, s.used, s.queries, s.avoidable, suggestion(key, s.varied));
+    }
+
+    /** {@code "OwnerService.lambda$names$0:12"} as {@code "OwnerService.names:12"}. */
+    static String withoutLambda(String calledFrom) {
+        return calledFrom.replaceAll("\\blambda\\$(\\w+)\\$\\d+", "$1");
     }
 
     /** {@code "GET /owners?"} without its empty parameter list; "none" if no controller was matched. */
@@ -146,16 +218,31 @@ public final class FetchwiseReport {
         return "@EntityGraph(attributePaths = \"" + key.path() + "\") on " + key.repositoryMethod();
     }
 
+    private static String suggestion(RepeatKey key, boolean varied) {
+        if (!varied) {
+            return "run it once and pass the result on, or cache it with @Cacheable";
+        }
+        String method = key.repositoryMethod().substring(key.repositoryMethod().indexOf('.') + 1);
+        return method.equals("findById") || method.equals("existsById")
+                ? "collect the ids and call findAllById(ids) once"
+                : "ask for all the values in one query, such as: where x in :values";
+    }
+
     @Override
     public String toString() {
         List<Finding> findings = findings();
         if (findings.isEmpty()) {
             return "fetchwise report: no N+1 queries seen after repository calls";
         }
-        StringBuilder out = new StringBuilder("fetchwise report: ").append(findings.size())
-                .append(findings.size() == 1 ? " N+1 query pattern" : " N+1 query patterns");
+        return "fetchwise report: " + findings.size()
+                + (findings.size() == 1 ? " N+1 query pattern" : " N+1 query patterns")
+                + System.lineSeparator() + numbered(findings);
+    }
+
+    static String numbered(List<Finding> findings) {
+        StringBuilder out = new StringBuilder();
         for (int i = 0; i < findings.size(); i++) {
-            out.append(System.lineSeparator()).append(i + 1).append(". ").append(findings.get(i));
+            out.append(i == 0 ? "" : System.lineSeparator()).append(i + 1).append(". ").append(findings.get(i));
         }
         return out.toString();
     }
