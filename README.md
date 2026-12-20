@@ -18,29 +18,63 @@ fetchwise.mode=OBSERVE
 
 Use the application for a few minutes, or run its integration tests, then stop it. In this mode
 fetchwise never adds or changes a query. It only watches, and on shutdown it logs what it saw. This
-is from Spring PetClinic with its associations set to LAZY, shortened to three of its seven findings:
+is from Spring PetClinic with its associations set to LAZY, shortened to four of its nine findings:
 
 ```
-fetchwise report: 7 N+1 query patterns
+fetchwise report: 9 N+1 query patterns
 1. OwnerRepository.findByLastNameStartingWith, called from OwnerController.findPaginatedForOwnersLastName [GET /owners?lastName,page]
-    loads Owner.pets one piece at a time: 4.8 extra queries per call (973 of 973 calls read it)
+    loads Owner.pets one piece at a time: 4.8 extra queries per call (536 of 536 calls read it)
     fix: @EntityGraph(attributePaths = "pets") on OwnerRepository.findByLastNameStartingWith
 3. OwnerRepository.findById, called from OwnerController.findOwner [GET /owners/{ownerId}]
-    loads Owner.pets.visits one piece at a time: 2.6 extra queries per call (2118 of 2118 calls read it)
+    loads Owner.pets.visits one piece at a time: 2.5 extra queries per call (1167 of 1167 calls read it)
     fix: set spring.jpa.properties.hibernate.default_batch_fetch_size (an entity graph would join two collections and multiply the rows)
 4. OwnerRepository.findById, called from OwnerController.findOwner [GET /owners/{ownerId}]
-    loads Owner.pets.type one piece at a time: 2.3 extra queries per call (2118 of 2118 calls read it)
+    loads Owner.pets.type one piece at a time: 2.3 extra queries per call (1167 of 1167 calls read it)
     fix: @EntityGraph(attributePaths = "pets.type") on OwnerRepository.findById
+6. PetTypeRepository.findPetTypes, called from PetTypeFormatter.parse:53 [GET /owners/{ownerId}/pets/new]
+    runs the same query 6.0 times per request (104 of 104 requests)
+    fix: run it once and pass the result on, or cache it with @Cacheable
 ```
 
-Each N+1 is also logged once while the application runs, as soon as three calls have shown it. The
-full list is a bean, so a test can fail when someone adds a new N+1:
+The report covers two kinds of N+1:
+
+- **An association loaded piece by piece** after a repository call, like findings 1 to 4.
+- **A repository method called in a loop**, like finding 6: one line that runs at least three queries in
+  one request, either the same query again or one query per value, such as `findById(id)` for each id.
+  A call that the persistence context or a cache answered is not counted.
+
+Finding 6 is in PetClinic as its authors ship it. While Thymeleaf draws the pet form, it asks the
+formatter about each option of the pet type list, and the formatter runs the query every time.
+
+Each N+1 is also logged once while the application runs, as soon as three calls have shown it.
+
+## Fail a test when someone adds an N+1
+
+Put `@FailOnNPlusOne` on a Spring test class. It turns on `OBSERVE` mode for that class, and each test
+in it fails if the application ran N+1 queries:
 
 ```java
-@Autowired FetchwiseReport report;
-
-assertThat(report.findings()).isEmpty();
+@SpringBootTest
+@AutoConfigureMockMvc
+@FailOnNPlusOne
+class OwnerPagesTest { ... }
 ```
+
+The failure shows the same findings and fixes as the report. To accept one you know about, name its
+association, its repository method or the method that calls it:
+`@FailOnNPlusOne(allow = "Owner.pets")`.
+
+A test can only show an N+1 that its data allows:
+
+- Give every list at least three rows.
+- In a `@Transactional` test, call `entityManager.flush()` and `clear()` after saving the test data.
+  Otherwise the rows are still in memory and nothing is loaded.
+- Don't run these tests in parallel in one JVM, because they share one report.
+
+Queries that the test class runs itself don't count. The full list is also a bean, `FetchwiseReport`,
+if you want to check `report.findings()` yourself.
+
+## What the report suggests
 
 The advice depends on your Hibernate version. For finding 1, a list on a paged query, it suggests batch
 fetching before Hibernate 7.4, because an entity graph
@@ -255,6 +289,10 @@ warm-up requests (H2, in-process). Conduit's requests label about 2.7 times as m
 takes a few milliseconds. In the three PostgreSQL runs it was 180 to 230 µs on PetClinic and 370 to
 450 µs on Conduit.
 
+These figures predate the search for repeated calls, which has to find the
+calling line and compare arguments. With it, two runs of PetClinic in `OBSERVE` mode cost 340 and 390 µs
+at the median and 1.4 and 2.0 ms at the 95th percentile. The other modes skip that search.
+
 Adding the report made no difference that these runs could show. Alternating the code before and after
 it, twice each, gave medians of 214 and 237 µs before and 216 and 216 µs after on PetClinic, and 385 and
 424 µs before and 316 and 505 µs after on Conduit. Two runs each, this far apart, can't rule out a small cost.
@@ -280,8 +318,9 @@ the context per handler method is the obvious next step.
   association the application loads with a query of its own is counted as a lazy load.
 - A path counts as read only if at least half of its entities were loaded, so the report leaves out
   loads that touch a few entities of a long list.
-- N+1 over *repository calls* is out of reach. PetClinic's pet form runs `findPetTypes()` once per
-  `<option>`, and no fetch plan can remove that.
+- Repository calls in a loop are reported, but fetchwise never fixes them itself: no fetch plan can
+  remove them. They are seen only in `OBSERVE` mode and only inside a transaction or with open-in-view.
+  Outside both, every call has a session of its own.
 - Two apps are evidence, not proof.
 
 ## Adding it
