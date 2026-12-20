@@ -4,6 +4,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
@@ -19,6 +21,38 @@ final class WebFeatures {
     private static final int MAX_NAME = 32;
 
     private WebFeatures() {
+    }
+
+    /**
+     * The value kept under this name for the current request. The request owns it, so it can't outlive it.
+     *
+     * @param atEnd runs when the request is over
+     * @return null outside a request, before a handler is matched, and once the request is over
+     */
+    static <T> T perRequest(String name, Supplier<T> create, Consumer<T> atEnd) {
+        if (!(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes)
+                || attributes.getRequest().getAttribute(PATTERN) == null) {
+            return null;
+        }
+        HttpServletRequest request = attributes.getRequest();
+        synchronized (attributes) {
+            try {
+                @SuppressWarnings("unchecked")
+                T value = (T) attributes.getAttribute(name, RequestAttributes.SCOPE_REQUEST);
+                if (value == null) {
+                    T created = value = create.get();
+                    request.setAttribute(name, created);
+                    attributes.registerDestructionCallback(name, () -> {
+                        // An asynchronous request is dispatched again with the same attributes: start afresh then.
+                        request.removeAttribute(name);
+                        atEnd.accept(created);
+                    }, RequestAttributes.SCOPE_REQUEST);
+                }
+                return value;
+            } catch (IllegalStateException over) {
+                return null; // a thread that outlived its request
+            }
+        }
     }
 
     /** The same object for the whole of one request. */

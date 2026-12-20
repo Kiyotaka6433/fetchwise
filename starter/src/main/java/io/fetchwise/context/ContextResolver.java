@@ -4,6 +4,8 @@ import java.lang.StackWalker.StackFrame;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.springframework.util.ClassUtils;
@@ -100,6 +102,16 @@ public final class ContextResolver {
                 .collect(Collectors.toList()));
         return WEB ? new Caller(frames, WebFeatures.addTo(new ArrayList<>()), WebFeatures.currentRequest())
                 : new Caller(frames, "none", null);
+    }
+
+    /**
+     * The value kept under this name for the current HTTP request, created on first use.
+     *
+     * @param atEnd runs when the request is over
+     * @return null outside a request, before a handler is matched, and once the request is over
+     */
+    public <T> T perRequest(String name, Supplier<T> create, Consumer<T> atEnd) {
+        return WEB ? WebFeatures.perRequest(name, create, atEnd) : null;
     }
 
     /** Up to {@code limit} application frames, innermost first, stopping at the servlet boundary. */

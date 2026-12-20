@@ -3,7 +3,6 @@ package io.fetchwise;
 import io.fetchwise.FetchwiseProperties.Mode;
 import io.fetchwise.FetchwiseReport.Finding;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 import org.springframework.beans.factory.ObjectProvider;
@@ -43,10 +42,10 @@ final class FailOnNPlusOneListener extends AbstractTestExecutionListener {
         }
         RepositoryCallInterceptor calls = test.getApplicationContext().getBean(RepositoryCallInterceptor.class);
         long start = System.nanoTime();
-        while (calls.openSessions() > 0 && System.nanoTime() - start < WAIT_NANOS) {
+        while (calls.unfinished() > 0 && System.nanoTime() - start < WAIT_NANOS) {
             Thread.sleep(5);
         }
-        Set<String> allowed = Set.of(annotation.allow());
+        List<String> allowed = List.of(annotation.allow());
         List<Finding> found = report(test).findings().stream()
                 .filter(f -> !isIn(test.getTestClass(), f.calledFrom()))
                 .filter(f -> !allowed.contains(f.repositoryMethod())

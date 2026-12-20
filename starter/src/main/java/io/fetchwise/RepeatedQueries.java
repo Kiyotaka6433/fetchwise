@@ -12,6 +12,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.aopalliance.intercept.MethodInvocation;
 import org.hibernate.Session;
 import org.hibernate.SessionEventListener;
 import org.slf4j.Logger;
@@ -29,7 +31,8 @@ import org.springframework.data.jpa.repository.Modifying;
  *
  * <p>Only calls that ran SQL count, so a {@code findById} answered by the persistence context, or a
  * query answered by a cache, is not a repeat. Calls are counted per HTTP request when there is one,
- * and per Hibernate session otherwise.
+ * over all its sessions, and per Hibernate session otherwise. A call with neither has nothing to be
+ * counted in and is left out.
  */
 final class RepeatedQueries {
 
@@ -38,6 +41,7 @@ final class RepeatedQueries {
     /** Fewer calls than this from one line are not called a loop. */
     static final int REPEATS = 3;
 
+    private static final String REQUEST_ATTRIBUTE = RepeatedQueries.class.getName();
     private static final List<String> WRITES =
             List.of("save", "delete", "remove", "insert", "update", "merge", "persist", "flush");
 
@@ -46,6 +50,7 @@ final class RepeatedQueries {
     private final FetchwiseMetrics metrics;
     private final int announceAt;
     private final Map<Session, Open> open = new IdentityHashMap<>();
+    private final AtomicInteger openRequests = new AtomicInteger();
 
     RepeatedQueries(ContextResolver resolver, FetchwiseReport report, FetchwiseMetrics metrics, int announceAt) {
         this.resolver = resolver;
@@ -78,14 +83,57 @@ final class RepeatedQueries {
         return state;
     }
 
+    /** Runs a call that has no session around it. It opens its own, so its statements are counted by thread. */
+    Object withoutSession(Class<?> repository, MethodInvocation invocation) throws Throwable {
+        int before = StatementCounter.onThisThread();
+        Object result = invocation.proceed();
+        if (StatementCounter.onThisThread() > before) {
+            long start = System.nanoTime();
+            try {
+                Method method = invocation.getMethod();
+                if (!method.isDefault() && !writes(method)) {
+                    add(null, repository, method, invocation.getArguments());
+                }
+            } catch (RuntimeException e) {
+                metrics.errors.incrementAndGet();
+                log.warn("fetchwise could not watch a call for repeated queries", e);
+            } finally {
+                metrics.overheadNanos.addAndGet(System.nanoTime() - start);
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Call after a repository method returned, if it ran at least one statement.
+     *
+     * @param session from {@link #before}, or null if no session was open around the call
+     */
+    void add(Open session, Class<?> repository, Method method, Object[] arguments) {
+        Group group = resolver.perRequest(REQUEST_ATTRIBUTE, () -> {
+            openRequests.incrementAndGet();
+            return new Group();
+        }, g -> {
+            openRequests.decrementAndGet();
+            g.report();
+        });
+        if (group == null && session != null) {
+            group = session.group;
+        }
+        if (group != null) {
+            group.add(resolver.caller(), repository, method, arguments);
+        }
+    }
+
     private static boolean writes(Method method) {
         return WRITES.stream().anyMatch(method.getName()::startsWith)
                 || AnnotatedElementUtils.hasAnnotation(method, Modifying.class);
     }
 
-    int openSessions() {
+    /** Sessions and requests whose calls are not in the report yet. */
+    int unfinished() {
         synchronized (open) {
-            return open.size();
+            return open.size() + openRequests.get();
         }
     }
 
@@ -175,10 +223,41 @@ final class RepeatedQueries {
                 && !(o instanceof Map || o instanceof Collection || o instanceof Optional);
     }
 
-    /** What one session has run so far. */
+    /** The calls of one request, or of one session outside a request. Several threads may serve a request. */
+    private final class Group {
+        private final Map<Site, Calls> calls = new HashMap<>();
+
+        synchronized void add(Caller caller, Class<?> repository, Method method, Object[] arguments) {
+            List<String> frames = caller.frames();
+            Site site = new Site(repository.getSimpleName() + "." + method.getName(),
+                    frames.isEmpty() ? "?" : frames.get(0), caller.endpoint(), new Request(caller.request()));
+            // Cloned: the caller may reuse a varargs array.
+            calls.computeIfAbsent(site, s -> new Calls(arguments.clone())).add(arguments, frames);
+        }
+
+        synchronized void report() {
+            long start = System.nanoTime();
+            try {
+                calls.forEach((site, c) -> {
+                    Finding found = report.addRepeats(new FetchwiseReport.RepeatKey(site.repositoryMethod(),
+                            site.frame(), site.endpoint()), c.repeated(), c.valuesDiffer, announceAt);
+                    if (found != null) {
+                        log.info("N+1 queries: {}", found);
+                    }
+                });
+            } catch (RuntimeException e) {
+                metrics.errors.incrementAndGet();
+                log.warn("fetchwise could not report repeated queries", e);
+            } finally {
+                metrics.overheadNanos.addAndGet(System.nanoTime() - start);
+            }
+        }
+    }
+
+    /** Watches one session. */
     final class Open implements SessionEventListener {
         private final Session session;
-        private final Map<Site, Calls> calls = new HashMap<>();
+        private final Group group = new Group();
         private int statements;
 
         Open(Session session) {
@@ -188,16 +267,6 @@ final class RepeatedQueries {
         /** Statements this session has run since fetchwise first saw it. */
         int statements() {
             return statements;
-        }
-
-        /** Call after the repository method returned, if it ran at least one statement. */
-        void add(Class<?> repository, Method method, Object[] arguments) {
-            Caller caller = resolver.caller();
-            List<String> frames = caller.frames();
-            Site site = new Site(repository.getSimpleName() + "." + method.getName(),
-                    frames.isEmpty() ? "?" : frames.get(0), caller.endpoint(), new Request(caller.request()));
-            // Cloned: the caller may reuse a varargs array.
-            calls.computeIfAbsent(site, s -> new Calls(arguments.clone())).add(arguments, frames);
         }
 
         @Override
@@ -210,21 +279,7 @@ final class RepeatedQueries {
             synchronized (open) {
                 open.remove(session);
             }
-            long start = System.nanoTime();
-            try {
-                calls.forEach((site, c) -> {
-                    Finding found = report.addRepeats(new FetchwiseReport.RepeatKey(site.repositoryMethod(),
-                            site.frame(), site.endpoint()), c.repeated(), c.valuesDiffer, announceAt);
-                    if (found != null) {
-                        log.info("N+1 queries: {}", found);
-                    }
-                });
-            } catch (RuntimeException e) {
-                metrics.errors.incrementAndGet();
-                log.warn("fetchwise could not report repeated queries of a session", e);
-            } finally {
-                metrics.overheadNanos.addAndGet(System.nanoTime() - start);
-            }
+            group.report();
         }
     }
 }

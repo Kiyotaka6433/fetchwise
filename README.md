@@ -69,6 +69,8 @@ A test can only show an N+1 that its data allows:
 - Give every list at least three rows.
 - In a `@Transactional` test, call `entityManager.flush()` and `clear()` after saving the test data.
   Otherwise the rows are still in memory and nothing is loaded.
+- Call the application over HTTP (`MockMvc` or a real port), or call a service method that is
+  `@Transactional`. Repository calls of a plain method called straight from a test are not checked.
 - Don't run these tests in parallel in one JVM, because they share one report.
 
 Queries that the test class runs itself don't count. The full list is also a bean, `FetchwiseReport`,
@@ -240,6 +242,7 @@ repository call ─► interceptor ─► real query ─► roots
 
 - **Hook.** A `BeanPostProcessor` adds an advice to every Spring Data repository proxy. Calls
   with no session bound to the thread are skipped, since their results can't lazy-load later.
+  Only `OBSERVE` mode still counts them, to find loops within one request.
 - **Decision rule.** Prefetch when `p̂ · lazyQueries > 1 + (1 − p̂) · waste`, where `p̂` is a
   *pessimistic* estimate (one standard error below the observed use rate). A wrong "don't prefetch"
   corrects itself because the path keeps producing labels. A wrong "prefetch" stops producing them,
@@ -319,8 +322,8 @@ the context per handler method is the obvious next step.
 - A path counts as read only if at least half of its entities were loaded, so the report leaves out
   loads that touch a few entities of a long list.
 - Repository calls in a loop are reported, but fetchwise never fixes them itself: no fetch plan can
-  remove them. They are seen only in `OBSERVE` mode and only inside a transaction or with open-in-view.
-  Outside both, every call has a session of its own.
+  remove them. They are seen only in `OBSERVE` mode, and only inside an HTTP request or a transaction.
+  A background job with neither has nothing to count them in.
 - Two apps are evidence, not proof.
 
 ## Adding it

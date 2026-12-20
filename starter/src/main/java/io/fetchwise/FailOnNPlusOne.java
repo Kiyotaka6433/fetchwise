@@ -23,7 +23,8 @@ import org.springframework.test.context.TestPropertySource;
  *
  * <p>A test can only show an N+1 that its data allows. Give every list at least three rows. In a
  * {@code @Transactional} test, rows saved by the test are already in the persistence context and are
- * not loaded again, so clear it first. Don't run such tests in parallel in one JVM: they share a report.
+ * not loaded again, so clear it first. Reach the application over HTTP or through a {@code @Transactional}
+ * method: repository calls with neither a request nor a transaction are not checked. Don't run such tests in parallel in one JVM: they share a report.
  */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)

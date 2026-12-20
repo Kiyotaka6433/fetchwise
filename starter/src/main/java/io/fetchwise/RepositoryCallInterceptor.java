@@ -89,7 +89,7 @@ public final class RepositoryCallInterceptor {
         EntityManager em = boundEntityManager();
         if (em == null) {
             metrics.skippedNoSession.incrementAndGet();
-            return invocation.proceed();
+            return repeated == null ? invocation.proceed() : repeated.withoutSession(repository, invocation);
         }
         RepeatedQueries.Open queries = null;
         int ranBefore = 0;
@@ -109,7 +109,7 @@ public final class RepositoryCallInterceptor {
         long prefetchTime = 0;
         try {
             if (queries != null && queries.statements() > ranBefore) {
-                queries.add(repository, invocation.getMethod(), invocation.getArguments());
+                repeated.add(queries, repository, invocation.getMethod(), invocation.getArguments());
             }
             List<Object> roots = roots(result);
             if (roots.isEmpty()) {
@@ -284,7 +284,8 @@ public final class RepositoryCallInterceptor {
         }
     }
 
-    int openSessions() {
-        return tracker.openSessions() + (repeated == null ? 0 : repeated.openSessions());
+    /** Sessions and requests that are still running, so the report may not be complete. */
+    int unfinished() {
+        return tracker.openSessions() + (repeated == null ? 0 : repeated.unfinished());
     }
 }

@@ -23,8 +23,11 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnSingleCandidate;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.context.annotation.Bean;
+import org.springframework.core.env.Environment;
 import org.springframework.data.repository.core.support.RepositoryFactoryBeanSupport;
+import org.springframework.orm.jpa.AbstractEntityManagerFactoryBean;
 
 /** Wires fetchwise into every Spring Data repository. Turn it off with {@code fetchwise.enabled=false}. */
 @AutoConfiguration(afterName = {
@@ -98,6 +101,26 @@ public class FetchwiseAutoConfiguration {
                     factoryBean.addRepositoryFactoryCustomizer(factory ->
                             factory.addRepositoryProxyPostProcessor((proxyFactory, info) ->
                                     proxyFactory.addAdvice(0, new LazyAdvice(interceptor, info.getRepositoryInterface()))));
+                }
+                return bean;
+            }
+        };
+    }
+
+    /**
+     * In OBSERVE mode, has Hibernate count statements in every session, for repository calls that open
+     * their own. An application that already uses this setting keeps it, and those calls are left out.
+     */
+    @Bean
+    static BeanPostProcessor fetchwiseStatementCounterHook(Environment environment) {
+        return new BeanPostProcessor() {
+            @Override
+            public Object postProcessBeforeInitialization(Object bean, String beanName) {
+                if (bean instanceof AbstractEntityManagerFactoryBean factory
+                        && Binder.get(environment).bind("fetchwise.mode", FetchwiseProperties.Mode.class)
+                                .orElse(null) == FetchwiseProperties.Mode.OBSERVE) {
+                    factory.getJpaPropertyMap().putIfAbsent("hibernate.session.events.auto",
+                            StatementCounter.class.getName());
                 }
                 return bean;
             }
