@@ -30,4 +30,4 @@
 3. Upload `starter/build/fetchwise-VERSION-central.zip` under *Publish Component*, wait for the
    validation, and press *Publish*. **A published version can never be changed or removed.**
 4. Tag the commit `vVERSION` and push the tag.
-5. Once the version shows up on Maven Central, take "not on Maven Central yet" out of the README.
+5. Once the version shows up on Maven Central, set the new version in the README.

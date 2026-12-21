@@ -328,14 +328,7 @@ the context per handler method is the obvious next step.
 
 ## Adding it
 
-Version 0.1.0 is not on Maven Central yet. Until it is, build it into your local Maven repository
-(JDK 17 is enough for this):
-
-```powershell
-./gradlew :starter:publishToMavenLocal
-```
-
-Then, with `mavenLocal()` among your Gradle repositories (Maven looks there by itself):
+fetchwise is [on Maven Central](https://central.sonatype.com/artifact/io.github.kiyotaka6433/fetchwise-spring-boot-starter).
 
 ```kotlin
 implementation("io.github.kiyotaka6433:fetchwise-spring-boot-starter:0.1.0")
