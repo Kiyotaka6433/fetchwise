@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.LazyInitializationBeanFactoryPostProcessor;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -38,6 +39,17 @@ class FetchwiseAutoConfigurationTest {
     void observeModeLogsTheReportWhenTheApplicationStops(CapturedOutput output) {
         runner.withPropertyValues("fetchwise.mode=OBSERVE").run(context -> {
         });
+        assertThat(output).contains("fetchwise report:");
+    }
+
+    /** With spring.main.lazy-initialization, a bean that nobody asks for is never created. */
+    @Test
+    void observeModeLogsTheReportInAnApplicationThatStartsLazily(CapturedOutput output) {
+        runner.withPropertyValues("fetchwise.mode=OBSERVE")
+                .withInitializer(context -> context.addBeanFactoryPostProcessor(
+                        new LazyInitializationBeanFactoryPostProcessor()))
+                .run(context -> {
+                });
         assertThat(output).contains("fetchwise report:");
     }
 

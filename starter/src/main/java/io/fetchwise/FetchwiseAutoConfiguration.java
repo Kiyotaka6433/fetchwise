@@ -25,6 +25,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnSingleCandi
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.core.env.Environment;
 import org.springframework.data.repository.core.support.RepositoryFactoryBeanSupport;
 import org.springframework.orm.jpa.AbstractEntityManagerFactoryBean;
@@ -129,6 +130,7 @@ public class FetchwiseAutoConfiguration {
 
     /** In OBSERVE mode, logs the whole report when the application stops. */
     @Bean
+    @Lazy(false) // or it would never exist, and never report, with spring.main.lazy-initialization
     DisposableBean fetchwiseReportOnShutdown(FetchwiseProperties properties, FetchwiseReport report) {
         return () -> {
             if (properties.getMode() == FetchwiseProperties.Mode.OBSERVE) {

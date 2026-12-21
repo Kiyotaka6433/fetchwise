@@ -232,7 +232,7 @@ public final class FetchwiseReport {
     public String toString() {
         List<Finding> findings = findings();
         if (findings.isEmpty()) {
-            return "fetchwise report: no N+1 queries seen after repository calls";
+            return "fetchwise report: no N+1 queries seen after repository calls (EAGER associations are not checked)";
         }
         return "fetchwise report: " + findings.size()
                 + (findings.size() == 1 ? " N+1 query pattern" : " N+1 query patterns")
