@@ -168,6 +168,37 @@ logged no errors. These are still the same two applications: the runs show that 
 on the data, not that every application gains as much
 ([full tables](bench/results/other-seeds)).
 
+### On three applications it had never seen
+
+Public Spring Boot applications by other people, with the published fetchwise 0.1.0 added as a
+dependency and nothing tuned for them. Each had 600 warm-up and 600 measured requests on H2.
+Statements were counted by Hibernate's own session log, not by fetchwise.
+
+| Application | Without fetchwise | With fetchwise | `default_batch_fetch_size=16` |
+|---|---:|---:|---:|
+| [spring-boot-blog-app](https://github.com/gtiwari333/spring-boot-blog-app), as shipped | 9.59 | **4.22 (−56%)** | 4.00 |
+| [twitter-backend-java](https://github.com/ohbus/twitter-backend-java), as shipped | 4.79 | 4.79 (no change) | 6.66 |
+| [spring-petclinic-rest](https://github.com/spring-petclinic/spring-petclinic-rest), as shipped | 32.13 | 32.13 (**no change**) | 4.18 |
+| spring-petclinic-rest, associations LAZY and open-in-view on | 62.51 | **6.22 (−90%)** | 6.72 |
+
+- **The blog's home page went from 13 statements to 4.** The report named both causes, the author and the
+  attachments of each note.
+- **The Twitter backend had nothing to fix.** Its authors already batch in groups of 50, so a size of 16 is a
+  step back.
+- **On spring-petclinic-rest as shipped, fetchwise missed the problem.** Its associations are EAGER, so
+  Hibernate loads them one by one inside the repository call, 71 statements for the list of owners.
+  fetchwise looks only at what is loaded after the call, and its report said it had seen no N+1. With the
+  associations LAZY it found 15 patterns and removed most of them. One batch size setting does nearly as
+  well, and needs no LAZY.
+- **Nothing broke.** Every response of the Twitter backend and spring-petclinic-rest was the same with and
+  without fetchwise. The blog orders its generated notes differently at each start, so there I checked
+  that title, text and author belonged together on 1,500 notes.
+- **It found a bug in fetchwise 0.1.0.** With `spring.main.lazy-initialization=true`, which the blog uses, the
+  report at shutdown was never printed. That is fixed on `main`.
+
+Commits used: blog `4600a86`, Twitter `2564857`, petclinic-rest `476026a`
+([statements per page](bench/results/third-party)).
+
 ### Latency on PostgreSQL
 
 Three runs per app, each with 3000 warm-up and 1500 measured requests per policy, and the policy
@@ -350,7 +381,10 @@ the context per handler method is the obvious next step.
 - Repository calls in a loop are reported, but fetchwise never fixes them itself: no fetch plan can
   remove them. They are seen only in `OBSERVE` mode, and only inside an HTTP request or a transaction.
   A background job with neither has nothing to count them in.
-- Two apps are evidence, not proof.
+- **EAGER associations are not reported.** Hibernate loads them during the repository call, and fetchwise looks
+  only at what is loaded after it. An application full of EAGER associations can run dozens of queries per
+  request while the report says it saw no N+1.
+- Two applications measured in detail and three more briefly are evidence, not proof.
 
 ## Adding it
 
