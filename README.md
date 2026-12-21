@@ -2,9 +2,18 @@
 
 [![build](https://github.com/Kiyotaka6433/fetchwise/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Kiyotaka6433/fetchwise/actions/workflows/ci.yml)
 
-fetchwise finds the N+1 queries in a Spring Data JPA application, tells you which endpoint and which
-method cause them and how to fix each one. If you would rather not fix them by hand, it can
-also prefetch the missing associations itself, learning which ones each endpoint really reads.
+**Finds the repeated database queries that slow down Spring Boot apps, and tells you how to fix each one.**
+
+A page that lists 20 owners often asks the database for each owner's pets one by one: 21 queries where
+2 would do. This is called the N+1 problem, and it is easy to write and hard to notice. fetchwise
+watches a running application, names the page and the method that cause it, and suggests the fix. If you
+would rather not fix it by hand, it can also load the missing data ahead of time itself, learning what
+each endpoint really reads.
+
+![Opening the new-pet form of Spring PetClinic three times, and fetchwise reporting in the console that it runs the same query six times per request](docs/demo.gif)
+
+*Spring PetClinic, unmodified except for the dependency and one property. The browser and the application's
+console were recorded at the same time.*
 
 It needs no code changes. It runs on Java 17 or newer, with Spring Boot 3.5 or 4 and Hibernate.
 
@@ -141,6 +150,23 @@ PetClinic's authors already tuned its fetching by hand, and that plan issues the
 It does so by loading 2.3 times the rows LAZY needs: every owner on a list page comes with all its
 pets' visits and types, which the page never shows. fetchwise with batching on gets within 4% of
 its statement count while loading about one extra row per request.
+
+### On other data and traffic
+
+The tables above come from one random seed, which decides both the data and the requests. With two
+seeds that were never used while building fetchwise, and nothing else changed:
+
+| App, seed | LAZY | `default_batch_fetch_size=16` | **fetchwise, per call site and endpoint** | Extra rows, fetchwise |
+|---|---:|---:|---:|---:|
+| Conduit, 101 | 21.88 | 4.80 (−78%) | **5.36 (−75%)** | +0.0 |
+| Conduit, 202 | 22.47 | 4.84 (−78%) | **5.30 (−76%)** | +0.0 |
+| PetClinic, 101 | 5.77 | 3.70 (−36%) | **3.34 (−42%)** | +0.5 |
+| PetClinic, 202 | 5.74 | 3.71 (−35%) | **3.35 (−42%)** | +0.8 |
+
+Statements per request over 3000 measured requests on H2. No response differed from LAZY's and fetchwise
+logged no errors. These are still the same two applications: the runs show that the result does not depend
+on the data, not that every application gains as much
+([full tables](bench/results/other-seeds)).
 
 ### Latency on PostgreSQL
 

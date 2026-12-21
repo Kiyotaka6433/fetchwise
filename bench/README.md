@@ -35,6 +35,9 @@ included. Each digest is compared with LAZY's at the same index, along with the 
 code. A policy that changed what the app returns would show up in the "Responses differing from
 LAZY" column.
 
+Don't let a PetClinic run cross midnight: the visit form is filled in with tomorrow's date, so every one of
+those pages would differ between the policies before and after.
+
 Two upstream queries don't fully define their row order: Conduit's favourites listings
 (`/articles/feed`, `/articles?favorited`) page with no `ORDER BY`, and PetClinic orders visits by
 date alone. On PostgreSQL their order follows the query plan. Left alone, autovacuum re-analyzes
