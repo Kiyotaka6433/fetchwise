@@ -6,23 +6,23 @@
 }
 
 :root {
-  color-scheme: light dark;
-  --page: light-dark(#ffffff, #0d1719);
-  --card: light-dark(#eff4f4, #142124);
-  --raised: light-dark(#ffffff, #1d2e31);
-  --ink: light-dark(#10201f, #e6eeee);
-  --soft: light-dark(#516362, #9db0b0);
-  --line: light-dark(#d3dedd, #294044);
-  --edge: light-dark(#7b8d8c, #6d8486);
-  --chosen: light-dark(#dfeaea, #20363a);
-  --waste: light-dark(#d9481c, #ff8a5c);
-  --waste-text: light-dark(#b93a12, #ff9a72);
-  --need: light-dark(#0b6b75, #6fc3c9);
-  --field: light-dark(#0b4a52, #0a3238);
-  --on-field: #f2fbfb;
-  --on-field-soft: #b4d6d8;
-  --field-waste: #ff9166;
-  --field-need: #8ccdd1;
+  color-scheme: dark;
+  --page: #12122b;
+  --card: #1b1b3d;
+  --raised: #262650;
+  --ink: #ebe9ff;
+  --soft: #aba8d9;
+  --line: #34346a;
+  --edge: #7672b5;
+  --chosen: #2d2d60;
+  --waste: #ff8fb4;
+  --waste-text: #ff9dbd;
+  --need: #9fb4ff;
+  --field: #17163c;
+  --on-field: #f4f1ff;
+  --on-field-soft: #bfbbea;
+  --field-waste: #ff8fb4;
+  --field-need: #a9bcff;
   --gutter: max(16px, 4vw, (100vw - 1240px) / 2);
   font: 16px/1.5 'Schibsted Grotesk', 'Segoe UI', system-ui, sans-serif;
   color: var(--ink);
@@ -40,7 +40,7 @@ button { cursor: pointer; }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* The coloured field with the skyline */
-header { padding: 0 var(--gutter) 24px; color: var(--on-field); background: var(--field); }
+header { position: relative; isolation: isolate; padding: 0 var(--gutter) 24px; color: var(--on-field); background: var(--field); }
 header :focus-visible { outline-color: var(--on-field); }
 .top { display: flex; justify-content: space-between; gap: 16px; padding: 16px 0 36px; }
 .brand { font-weight: 750; font-size: 18px; letter-spacing: -0.01em; }
@@ -58,18 +58,20 @@ h1 { font-size: clamp(26px, 3.4vw, 40px); line-height: 1.08; font-weight: 700; l
 .since { margin-top: 12px; color: var(--on-field-soft); }
 .notice { margin-bottom: 24px; padding: 10px 14px; border: 1px solid var(--on-field-soft); border-radius: 6px; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; }
-.actions button { min-height: 44px; padding: 0 20px; font-weight: 650; color: #0a3238; background: var(--on-field); border: 0; border-radius: 6px; transition: background 0.15s; }
-.actions button:hover { background: #cfe8e9; }
+.actions button { min-height: 44px; padding: 0 20px; font-weight: 650; color: #2a1238; background: #ffc4d3; border: 0; border-radius: 6px; transition: background 0.15s; }
+.actions button:hover { background: #ffdbe4; }
 .actions .quiet { color: var(--on-field); background: none; box-shadow: inset 0 0 0 1px var(--on-field-soft); }
 .actions .quiet:hover { background: #ffffff1f; }
 .actions button:disabled { opacity: 0.5; cursor: default; }
 
 .skyline { margin-top: 28px; }
-.towers { display: flex; align-items: stretch; gap: 8px; height: clamp(140px, 21vw, 240px); border-bottom: 2px solid var(--on-field-soft); }
+/* Dusk: the light sits on the horizon, and the ground below it stays plain so that text is easy to read. */
+.towers::before { content: ''; position: absolute; z-index: -1; inset: -90px calc(-1 * var(--gutter)) 0; background: linear-gradient(transparent, #4a3a8a 55%, #7d4a98 85%, #a9588f); }
+.towers { position: relative; display: flex; align-items: stretch; gap: 8px; height: clamp(140px, 21vw, 240px); border-bottom: 2px solid var(--on-field-soft); }
 .tower { display: flex; align-items: flex-end; flex: 1 1 0; min-width: 6px; padding: 0; background: none; border: 0; transition: opacity 0.2s; }
-.tower i { height: var(--tall); clip-path: inset(0 2px 0 0); transform-origin: bottom; transition: transform 0.5s cubic-bezier(0.3, 0, 0.1, 1), height 0.5s; background: repeating-linear-gradient(90deg, var(--fill) 0 calc(var(--step) * 0.66), transparent calc(var(--step) * 0.66) var(--step)); }
-.tower .needed { --fill: var(--field-need); }
-.tower .wasted { --fill: var(--field-waste); }
+.tower i { height: var(--tall); clip-path: inset(0 2px 0 0); transform-origin: bottom; transition: transform 0.5s cubic-bezier(0.3, 0, 0.1, 1), height 0.5s; background: linear-gradient(var(--top), var(--fill)); mask: repeating-linear-gradient(90deg, #000 0 calc(var(--step) * 0.66), transparent calc(var(--step) * 0.66) var(--step)); }
+.tower .needed { --top: #dbe3ff; --fill: #8297f5; }
+.tower .wasted { --top: #ffc4d3; --fill: #f56a9d; }
 .tower .wasted { transform: scaleY(var(--rest)); }
 .tower.faded { opacity: 0.2; }
 .towers:hover .tower:not(.shown):not(.faded) { opacity: 0.55; }
@@ -122,9 +124,9 @@ article h3 { margin: 28px 0 4px; font-size: 16px; font-weight: 700; }
 .blocks .needed.ran { background: var(--need); }
 .blocks .extra.ran { background: var(--waste); }
 .controls { display: flex; align-items: center; gap: 14px; margin-top: 14px; }
-.play { display: grid; flex: none; place-items: center; width: 44px; height: 44px; padding: 0; color: var(--page); background: var(--ink); border: 0; border-radius: 50%; transition: transform 0.12s; }
+.play { display: grid; flex: none; place-items: center; width: 44px; height: 44px; padding: 0; color: var(--page); background: var(--need); border: 0; border-radius: 50%; transition: transform 0.12s; }
 .play:active { transform: scale(0.92); }
-.controls input { flex: 1; height: 44px; accent-color: var(--ink); cursor: pointer; }
+.controls input { flex: 1; height: 44px; accent-color: var(--need); cursor: pointer; }
 .step { min-height: 24px; }
 .note { margin-top: 2px; font-size: 14px; color: var(--soft); }
 
@@ -134,8 +136,8 @@ article h3 { margin: 28px 0 4px; font-size: 16px; font-weight: 700; }
 .code button:hover { background: var(--chosen); }
 .try { display: flex; align-items: center; gap: 12px; min-height: 44px; margin-top: 8px; cursor: pointer; }
 .try input { appearance: none; flex: none; position: relative; width: 44px; height: 26px; margin: 0; background: var(--edge); border-radius: 13px; cursor: pointer; transition: background 0.2s; }
-.try input::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; background: #fff; border-radius: 50%; transition: transform 0.2s; }
-.try input:checked { background: var(--need); }
+.try input::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; background: var(--ink); border-radius: 50%; transition: transform 0.2s; }
+.try input:checked { background: #5a66d6; }
 .try input:checked::after { transform: translateX(18px); }
 dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 20px; }
 dt { color: var(--soft); }
