@@ -14,6 +14,8 @@ export interface Finding {
 }
 
 export interface Report {
+  /** Its base package. Applications on one address share this page's storage. */
+  application: string;
   mode: string;
   /** Milliseconds; a new value means that the application was restarted. */
   startedAt: number;
@@ -34,6 +36,9 @@ const withoutLine = (calledFrom: string) => calledFrom.replace(/:-?\d+$/, '');
 export const keyOf = (f: Finding) =>
   [f.association ?? 'repeated', f.repositoryMethod, withoutLine(f.calledFrom), f.endpoint].join('|');
 
+/** One finding of one run: two loops in the same method differ only in their line. */
+export const idOf = (f: Finding) => `${keyOf(f)}|${f.calledFrom}`;
+
 export const perCall = (f: Finding) => f.extraQueries / f.affectedCalls;
 
 export function byEndpoint(findings: Finding[]): Group[] {
@@ -52,6 +57,9 @@ export interface Gone {
   /** How often its endpoint (or, outside a request, its method) ran since. 0: nothing can be said yet. */
   times: number;
 }
+
+/** Other modes don't record what ran without a finding, so nothing can be said about what is missing. */
+export const comparable = (report: Report) => report.mode === 'OBSERVE';
 
 /** Findings of the run before that are missing now. */
 export function gone(previous: Report, current: Report): Gone[] {
@@ -72,11 +80,15 @@ export interface Memory {
 
 export function remember(memory: Memory, latest: Report): Memory {
   const { current, previous } = memory;
+  if (current && current.application !== latest.application) {
+    return { current: latest };
+  }
   if (!current || current.startedAt === latest.startedAt) {
     return { ...memory, current: latest };
   }
-  const empty = current.findings.length === 0 && current.seen.length === 0;
-  return { previous: empty ? previous : current, current: latest };
+  // Fixing goes one restart at a time, so what the last run never got to stays on the list.
+  const unchecked = previous ? gone(previous, current).filter(g => g.times === 0).map(g => g.finding) : [];
+  return { previous: { ...current, findings: [...current.findings, ...unchecked] }, current: latest };
 }
 
 export interface Fix {

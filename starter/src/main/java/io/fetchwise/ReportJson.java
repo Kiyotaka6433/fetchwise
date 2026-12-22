@@ -15,8 +15,9 @@ final class ReportJson {
     private ReportJson() {
     }
 
-    static String write(FetchwiseReport report, FetchwiseProperties.Mode mode, long startedAt) {
-        return "{\"mode\":" + quoted(mode.name()) + ",\"startedAt\":" + startedAt
+    static String write(FetchwiseReport report, FetchwiseProperties.Mode mode, long startedAt,
+                        String application) {
+        return "{\"application\":" + quoted(application) + ",\"mode\":" + quoted(mode.name()) + ",\"startedAt\":" + startedAt
                 + ",\"findings\":" + array(report.findings(), ReportJson::finding)
                 + ",\"seen\":" + array(report.seen(), ReportJson::seen) + "}";
     }

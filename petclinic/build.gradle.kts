@@ -18,3 +18,14 @@ dependencies {
     runtimeOnly("org.webjars.npm:bootstrap:5.3.9")
     runtimeOnly("org.webjars.npm:font-awesome:4.7.0")
 }
+
+val fetchwise = configurations.create("fetchwise")
+dependencies { fetchwise(project(":starter")) }
+
+/** Starts the application on port 8080 with the report at http://localhost:8080/fetchwise/ */
+tasks.register<JavaExec>("run") {
+    group = "application"
+    mainClass = "org.springframework.samples.petclinic.PetClinicApplication"
+    classpath = sourceSets.main.get().runtimeClasspath + fetchwise
+    args("--fetchwise.mode=OBSERVE", "--fetchwise.dashboard.enabled=true", "--spring.config.name=petclinic")
+}

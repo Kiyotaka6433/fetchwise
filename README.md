@@ -70,8 +70,8 @@ fetchwise.dashboard.enabled=true
 *Spring PetClinic after adding the first suggested `@EntityGraph` and restarting.*
 
 Fixing an N+1 means a restart, and a restart empties the report. The page remembers the last run in your
-browser and shows what became of each finding: clean so far, or not used yet, so an endpoint nobody
-called doesn't pass for fixed.
+browser and shows what became of each finding: no extra queries in so many requests, or not used yet, so an endpoint
+nobody called doesn't pass for fixed.
 
 The page is off by default because it names your classes and endpoints. Turn it on where you develop, not
 in production. It only reads, loads nothing from other sites, and needs Spring MVC. With Spring Security,
@@ -457,7 +457,8 @@ prefetches where batching alone would still cost more.
 
 The page is a small React application in [`dashboard/`](dashboard). Its build is committed in the starter,
 so you need Node only to change it: `npm ci`, then `npm run dev` next to an application on port 8080, and
-`npm run build` when you are done.
+`npm run build` when you are done. `./gradlew :petclinic:run` starts
+PetClinic there with the page turned on.
 
 The starter compiles for Java 17. The benchmark and its two apps need JDK 25 or newer, so the whole
 build does too.

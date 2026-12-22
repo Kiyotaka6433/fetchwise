@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Detail } from './Detail';
-import { byEndpoint, gone, keyOf, type Finding, type Gone } from './report';
+import { byEndpoint, comparable, gone, idOf, type Finding, type Gone } from './report';
 import { useReport } from './useReport';
 
 export const number = (n: number) => n.toLocaleString('en');
@@ -20,23 +20,23 @@ export function App() {
     );
   }
   const choose = (f: Finding) => {
-    setChosen(keyOf(f));
+    setChosen(idOf(f));
     // On a narrow screen the details are below the list.
     requestAnimationFrame(() => document.querySelector('article')?.scrollIntoView({ block: 'nearest' }));
   };
   const groups = byEndpoint(current.findings);
-  const missing = previous ? gone(previous, current) : [];
+  const missing = previous && comparable(current) ? gone(previous, current) : [];
   const ordered = groups.flatMap(g => g.findings);
-  const selected = ordered.find(f => keyOf(f) === chosen) ?? ordered[0];
+  const selected = ordered.find(f => idOf(f) === chosen) ?? ordered[0];
   const most = Math.max(1, ...ordered.map(f => f.avoidableQueries));
   const avoidable = groups.reduce((sum, g) => sum + g.avoidable, 0);
 
   return (
     <Frame status={online}>
-      {current.mode !== 'OBSERVE' && (
+      {!comparable(current) && (
         <p className="notice">
-          fetchwise is preloading data in this mode, so this list is not complete. Set <code>fetchwise.mode=OBSERVE</code> to
-          see every N+1 query.
+          This list is only complete with <code>fetchwise.mode=OBSERVE</code>. Your application runs in{' '}
+          <code>{current.mode}</code> mode.
         </p>
       )}
       {selected ? (
@@ -50,15 +50,18 @@ export function App() {
           </p>
           <div className="columns">
             <nav aria-label="N+1 queries by endpoint">
+              <p className="columnhead" aria-hidden="true">Queries not needed</p>
               {groups.map(g => (
                 <section key={g.endpoint}>
                   <h2>{place(g.endpoint)}</h2>
                   <ul>
                     {g.findings.map(f => (
-                      <li key={keyOf(f) + f.calledFrom}>
+                      <li key={idOf(f)}>
                         <button type="button" aria-current={f === selected} onClick={() => choose(f)}>
                           <span className="name">{nameOf(f)}</span>
-                          <span className="count">{number(f.avoidableQueries)}</span>
+                          <span className="count">
+                            {number(f.avoidableQueries)}<span className="unseen"> queries not needed</span>
+                          </span>
                           <span className="bar" style={{ width: `${(100 * f.avoidableQueries) / most}%` }} />
                         </button>
                       </li>
@@ -67,7 +70,7 @@ export function App() {
                 </section>
               ))}
             </nav>
-            <Detail key={keyOf(selected)} finding={selected} />
+            <Detail key={idOf(selected)} finding={selected} />
           </div>
         </>
       ) : (
@@ -106,10 +109,10 @@ function Before({ missing }: { missing: Gone[] }) {
       <h2>Found in the last run, not in this one</h2>
       <ul>
         {missing.map(({ finding, times }) => (
-          <li key={keyOf(finding) + finding.calledFrom} className={times > 0 ? 'clean' : ''}>
+          <li key={idOf(finding)} className={times > 0 ? 'clean' : ''}>
             <span className="name">{nameOf(finding)}</span>
             <span className="where">{place(finding.endpoint)}</span>
-            <span>{times === 0 ? 'Not used yet in this run' : `Clean so far, ran ${times === 1 ? 'once' : `${number(times)} times`}`}</span>
+            <span>{times === 0 ? 'Not used yet in this run' : `No extra queries in ${number(times)} ${finding.endpoint === 'none' ? 'transaction' : 'request'}${times === 1 ? '' : 's'}`}</span>
           </li>
         ))}
       </ul>

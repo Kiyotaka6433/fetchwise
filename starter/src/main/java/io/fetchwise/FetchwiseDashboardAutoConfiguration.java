@@ -1,7 +1,9 @@
 package io.fetchwise;
 
 import java.util.Map;
+import org.springframework.beans.factory.BeanFactory;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.AutoConfigurationPackages;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -23,8 +25,10 @@ import org.springframework.web.servlet.handler.SimpleUrlHandlerMapping;
 public class FetchwiseDashboardAutoConfiguration {
 
     @Bean
-    HandlerMapping fetchwiseDashboard(FetchwiseReport report, FetchwiseProperties properties) {
-        DashboardHandler handler = new DashboardHandler(report, properties.getMode());
+    HandlerMapping fetchwiseDashboard(FetchwiseReport report, FetchwiseProperties properties, BeanFactory beans) {
+        String application = AutoConfigurationPackages.has(beans)
+                ? String.join(",", AutoConfigurationPackages.get(beans)) : "";
+        DashboardHandler handler = new DashboardHandler(report, properties.getMode(), application);
         SimpleUrlHandlerMapping mapping = new SimpleUrlHandlerMapping(
                 Map.of("/fetchwise", handler, "/fetchwise/**", handler));
         // Before the application's own mappings, which may catch every path.

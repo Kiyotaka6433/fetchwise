@@ -9,6 +9,8 @@ import io.fetchwise.FetchwiseReport.RepeatKey;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.support.BeanDefinitionRegistry;
+import org.springframework.boot.autoconfigure.AutoConfigurationPackages;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -101,6 +103,17 @@ class DashboardTest {
         });
     }
 
+    /** Two applications on localhost:8080 share the browser's storage. */
+    @Test
+    void saysWhichApplicationItIs() {
+        on.withInitializer(context -> AutoConfigurationPackages.register(
+                        (BeanDefinitionRegistry) context.getBeanFactory(), "com.example.shop"))
+                .run(context -> assertThat(get_(context, "/fetchwise/report.json").getContentAsString())
+                        .contains("\"application\":\"com.example.shop\""));
+        on.run(context -> assertThat(get_(context, "/fetchwise/report.json").getContentAsString())
+                .contains("\"application\":\"\""));
+    }
+
     /** Clients choose the names of query parameters, and those are part of the endpoint. */
     @Test
     void textIsEscaped() {
@@ -118,7 +131,7 @@ class DashboardTest {
         }
         report.addRepeats(new RepeatKey("PetRepository.findAll", "OwnerController.list:14", "GET /owners?"), 0, false, 3);
         assertThat(report.findings()).isEmpty();
-        assertThat(ReportJson.write(report, FetchwiseProperties.Mode.OBSERVE, 5)).contains(
+        assertThat(ReportJson.write(report, FetchwiseProperties.Mode.OBSERVE, 5, "shop")).contains(
                 "\"seen\":[{\"endpoint\":\"GET /owners\",\"calledFrom\":\"OwnerController.list\",\"times\":3}]");
     }
 

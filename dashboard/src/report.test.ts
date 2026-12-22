@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { byEndpoint, fixOf, gone, remember, type Finding, type Report } from './report';
+import { byEndpoint, comparable, fixOf, gone, idOf, remember, type Finding, type Report } from './report';
 
 const pets: Finding = {
   kind: 'EAGER_ASSOCIATION', repositoryMethod: 'OwnerRepository.findAll', calledFrom: 'OwnerController.list',
@@ -11,7 +11,7 @@ const loop: Finding = {
   endpoint: 'GET /visits', association: null, avoidableQueries: 30,
 };
 const report = (startedAt: number, findings: Finding[], seen: Report['seen'] = []): Report =>
-  ({ mode: 'OBSERVE', startedAt, findings, seen });
+  ({ application: 'shop', mode: 'OBSERVE', startedAt, findings, seen });
 
 describe('byEndpoint', () => {
   test('puts the endpoint with the most avoidable queries first', () => {
@@ -48,9 +48,29 @@ describe('remember', () => {
     expect(memory).toEqual({ previous: first, current: second });
     expect(remember(memory, report(2, [loop])).previous).toEqual(first);
   });
-  test('a run that found nothing and saw nothing does not replace the one before', () => {
-    const memory = { previous: report(1, [pets]), current: report(2, []) };
-    expect(remember(memory, report(3, [])).previous?.startedAt).toBe(1);
+  test('keeps a finding over several restarts until its endpoint has run', () => {
+    const seen = [{ endpoint: 'GET /owners', calledFrom: 'OwnerController.list', times: 4 }];
+    const second = remember(remember({}, report(1, [pets, loop])), report(2, [], seen));
+    const third = remember(second, report(3, []));
+    expect(third.previous?.findings).toEqual([loop]);
+    expect(remember(third, report(4, [])).previous?.findings).toEqual([loop]);
+  });
+  test('does not compare two applications that use the same address', () => {
+    const other = { ...report(2, []), application: 'bank' };
+    expect(remember({ previous: report(0, [loop]), current: report(1, [pets]) }, other)).toEqual({ current: other });
+  });
+});
+
+describe('comparable', () => {
+  test('only while everything that runs is counted', () => {
+    expect(comparable(report(1, []))).toBe(true);
+    expect(comparable({ ...report(1, []), mode: 'COUNTING_ENDPOINT' })).toBe(false);
+  });
+});
+
+describe('idOf', () => {
+  test('tells two loops in one method apart', () => {
+    expect(idOf(loop)).not.toBe(idOf({ ...loop, calledFrom: 'VisitService.all:44' }));
   });
 });
 

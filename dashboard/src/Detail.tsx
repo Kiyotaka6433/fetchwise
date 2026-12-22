@@ -83,7 +83,7 @@ function Code({ text }: { text: string }) {
   return (
     <div className="code">
       <code>{text}</code>
-      {navigator.clipboard && <button type="button" onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>}
+      {navigator.clipboard && <button type="button" onClick={copy}><span aria-live="polite">{copied ? 'Copied' : 'Copy'}</span></button>}
     </div>
   );
 }

@@ -22,10 +22,13 @@ final class DashboardHandler implements HttpRequestHandler {
 
     private final FetchwiseReport report;
     private final FetchwiseProperties.Mode mode;
+    /** Its base package. Applications on one address share the browser's storage, so the page has to tell them apart. */
+    private final String application;
     private final long startedAt = System.currentTimeMillis();
 
-    DashboardHandler(FetchwiseReport report, FetchwiseProperties.Mode mode) {
+    DashboardHandler(FetchwiseReport report, FetchwiseProperties.Mode mode, String application) {
         this.report = report;
+        this.application = application;
         this.mode = mode;
     }
 
@@ -47,7 +50,7 @@ final class DashboardHandler implements HttpRequestHandler {
         response.setHeader("X-Content-Type-Options", "nosniff");
         if (name.equals("report.json")) {
             send(response, "application/json;charset=UTF-8",
-                    ReportJson.write(report, mode, startedAt).getBytes(StandardCharsets.UTF_8));
+                    ReportJson.write(report, mode, startedAt, application).getBytes(StandardCharsets.UTF_8));
         } else if (FILES.containsKey(name)) {
             response.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self';"
                     + " connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
