@@ -199,14 +199,14 @@ Statements were counted by Hibernate's own session log, not by fetchwise.
   fetchwise looks only at what is loaded after the call, and its report said it had seen no N+1. With the
   associations LAZY it found 15 patterns and removed most of them. One batch size setting does nearly as
   well, and needs no LAZY.
-  **Fixed on `main`:** `OBSERVE` mode now also counts the statements during each repository call. On the
+  **Fixed in 0.2.0:** `OBSERVE` mode now also counts the statements during each repository call. On the
   same app it reported 11 patterns, such as `Owner.pets` with 40 extra queries for the list of owners, each
   with a fix. It still doesn't prefetch them: an EAGER association is already loaded when the call returns.
 - **Nothing broke.** Every response of the Twitter backend and spring-petclinic-rest was the same with and
   without fetchwise. The blog orders its generated notes differently at each start, so there I checked
   that title, text and author belonged together on 1,500 notes.
 - **It found a bug in fetchwise 0.1.0.** With `spring.main.lazy-initialization=true`, which the blog uses, the
-  report at shutdown was never printed. That is fixed on `main`.
+  report at shutdown was never printed. That is fixed in 0.2.0.
 
 Commits used: blog `4600a86`, Twitter `2564857`, petclinic-rest `476026a`
 ([statements per page](bench/results/third-party)).
