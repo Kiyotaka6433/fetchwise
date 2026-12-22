@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef, type KeyboardEvent } from 'react';
 import { idOf, type Finding, type Group } from './report';
 import { nameOf, number, place } from './text';
-import type { KindFilter, Sort, View } from './view';
+import { leftOf, type KindFilter, type Sort, type View } from './view';
 
 const KINDS: [KindFilter, string][] = [['all', 'All'], ['association', 'Associations'], ['repeated', 'Repeated queries']];
 const SORTS: [Sort, string][] = [['queries', 'Most queries'], ['each', 'Most per request'], ['name', 'Endpoint']];
@@ -82,7 +82,7 @@ export function List({ groups, most, tried, selected, pointed, onPoint, onChoose
               const id = idOf(f);
               return (
                 <Row
-                  key={id} id={id} finding={f} share={f.avoidableQueries / most} tried={tried.has(id)}
+                  key={id} id={id} finding={f} most={most} left={leftOf(f, tried)}
                   selected={id === selected} pointed={id === pointed} onPoint={onPoint} onChoose={onChoose}
                 />
               );
@@ -97,26 +97,28 @@ export function List({ groups, most, tried, selected, pointed, onPoint, onChoose
 interface RowProps {
   id: string;
   finding: Finding;
-  share: number;
-  tried: boolean;
+  most: number;
+  /** Queries not needed with the fixes that are tried. */
+  left: number;
   selected: boolean;
   pointed: boolean;
   onPoint: (id: string | null) => void;
   onChoose: (id: string) => void;
 }
 
-const Row = memo(function Row({ id, finding, share, tried, selected, pointed, onPoint, onChoose }: RowProps) {
+const Row = memo(function Row({ id, finding, most, left, selected, pointed, onPoint, onChoose }: RowProps) {
   return (
     <li>
       <button
-        type="button" aria-current={selected} className={`${pointed ? 'pointed' : ''} ${tried ? 'tried' : ''}`}
+        type="button" aria-current={selected} className={pointed ? 'pointed' : ''}
         onPointerEnter={() => onPoint(id)} onClick={() => onChoose(id)}
       >
         <span className="name">{nameOf(finding)}</span>
         <span className="count">
-          {number(finding.avoidableQueries)}<span className="unseen"> queries not needed{tried ? ', fix tried' : ''}</span>
+          {left < finding.avoidableQueries ? <s>{number(finding.avoidableQueries)}</s> : null}
+          {number(left)}<span className="unseen"> queries not needed</span>
         </span>
-        <span className="bar"><i style={{ transform: `scaleX(${tried ? 0 : share})` }} /></span>
+        <span className="bar"><i style={{ transform: `scaleX(${left / most})` }} /></span>
       </button>
     </li>
   );

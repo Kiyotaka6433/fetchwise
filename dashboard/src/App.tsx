@@ -7,7 +7,7 @@ import { comparable, idOf, type Finding, type Report } from './report';
 import { Skyline } from './Skyline';
 import { count, number, timeOf } from './text';
 import { useReport } from './useReport';
-import { arrange, left, type View } from './view';
+import { arrange, bestOf, changeOf, coveredBy, left, type View } from './view';
 
 const NOTHING: Finding[] = [];
 const NO_RUNS: never[] = [];
@@ -54,8 +54,11 @@ function Findings({ current, online }: { current: Report; online: boolean | null
   const selected = shown.find(f => idOf(f) === chosen) ?? shown[0];
   const selectedId = selected ? idOf(selected) : null;
   const total = left(findings, new Set());
-  const triedNow = findings.filter(f => tried.has(idOf(f))).length;
-  const withThis = left(findings, new Set(selectedId ? [...tried, selectedId] : tried));
+  const changes = useMemo(() => new Set(findings.map(changeOf)), [findings]);
+  const triedNow = [...changes].filter(change => tried.has(change)).length;
+  const best = useMemo(() => bestOf(findings, tried), [findings, tried]);
+  const covers = useMemo(() => (selected ? coveredBy(selected, findings) : NOTHING), [selected, findings]);
+  const withThis = left(findings, new Set(selected ? [...tried, changeOf(selected)] : tried));
   const remaining = useCount(left(findings, tried));
 
   const choose = useCallback((id: string) => {
@@ -69,13 +72,21 @@ function Findings({ current, online }: { current: Report; online: boolean | null
     change({ text: '', kind: 'all' });
     choose(id);
   }, [choose]);
-  const toggle = (id: string) => setTried(before => {
+  const toggle = (change: string) => setTried(before => {
     const after = new Set(before);
-    if (!after.delete(id)) {
-      after.add(id);
+    if (!after.delete(change)) {
+      after.add(change);
     }
     return after;
   });
+
+  const tryBest = () => {
+    if (best) {
+      toggle(changeOf(best));
+      change({ text: '', kind: 'all' });
+      setChosen(idOf(best));
+    }
+  };
 
   return (
     <>
@@ -98,12 +109,12 @@ function Findings({ current, online }: { current: Report; online: boolean | null
             </h1>
             <p className="since">In {count(findings.length, 'place')}, since it started at {timeOf(current.startedAt)}</p>
           </div>
-          <button
-            type="button" className="tryall"
-            onClick={() => setTried(triedNow === findings.length ? new Set() : new Set(findings.map(idOf)))}
-          >
-            {triedNow === findings.length ? 'Show it as it is' : 'Try all fixes'}
-          </button>
+          <div className="actions">
+            <button type="button" disabled={!best} onClick={tryBest}>{triedNow === 0 ? 'Try the best fix' : 'Try the next best'}</button>
+            <button type="button" className="quiet" onClick={() => setTried(triedNow === 0 ? changes : new Set())}>
+              {triedNow === 0 ? 'Try all' : 'Undo all'}
+            </button>
+          </div>
         </div>
         <Skyline
           findings={all} visible={visible} tried={tried} selected={selectedId} pointed={pointed}
@@ -119,8 +130,9 @@ function Findings({ current, online }: { current: Report; online: boolean | null
               onPoint={setPointed} onChoose={choose}
             />
             <Detail
-              key={selectedId} finding={selected} tried={tried.has(selectedId!)} playAtOnce={selectedId === chosen}
-              onTry={() => toggle(selectedId!)} leaves={`${number(withThis)} of ${number(total)}`}
+              key={selectedId} finding={selected} tried={tried.has(changeOf(selected))} playAtOnce={selectedId === chosen}
+              covers={covers}
+              onTry={() => toggle(changeOf(selected))} leaves={`${number(withThis)} of ${number(total)}`}
             />
           </div>
         ) : (

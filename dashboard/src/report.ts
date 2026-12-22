@@ -30,7 +30,7 @@ export interface Group {
   findings: Finding[];
 }
 
-const withoutLine = (calledFrom: string) => calledFrom.replace(/:-?\d+$/, '');
+export const withoutLine = (calledFrom: string) => calledFrom.replace(/:-?\d+$/, '');
 
 /** The same problem in two runs. Its line may have moved in between. */
 export const keyOf = (f: Finding) =>

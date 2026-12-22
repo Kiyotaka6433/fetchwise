@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 const onStill = (changed: () => void) => {
@@ -53,14 +53,10 @@ export function useCount(target: number): number {
 /** Steps from 0 to `length`, at most three seconds in all. Rests at the end until somebody plays it. */
 export function useReplay(length: number, playAtOnce: boolean) {
   const reduced = useStill();
-  const [at, setAt] = useState(playAtOnce && !reduced ? 0 : length);
   const [playing, setPlaying] = useState(playAtOnce && !reduced);
-  const position = useRef(at);
-
-  const move = useCallback((to: number) => {
-    position.current = to;
-    setAt(to);
-  }, []);
+  // null is the end, wherever that is: the length changes while the application is used.
+  const [stopped, setStopped] = useState<number | null>(playing ? 0 : null);
+  const position = useRef(0);
 
   useEffect(() => {
     if (!playing) {
@@ -72,27 +68,31 @@ export function useReplay(length: number, playAtOnce: boolean) {
     let began = 0;
     const step = (now: number) => {
       began ||= now;
-      const next = Math.min(length, first + Math.floor((now - began) / each));
-      move(next); // React skips the render while the number stays the same.
-      if (next < length) {
-        frame = requestAnimationFrame(step);
-      } else {
+      const next = first + Math.floor((now - began) / each);
+      if (next >= length) {
+        setStopped(null);
         setPlaying(false);
+        return;
       }
+      position.current = next;
+      setStopped(next); // React skips the render while the number stays the same.
+      frame = requestAnimationFrame(step);
     };
     frame = requestAnimationFrame(step);
     return () => cancelAnimationFrame(frame);
-  }, [playing, length, move]);
+  }, [playing, length]);
 
+  const seek = (to: number) => {
+    setPlaying(false);
+    position.current = to;
+    setStopped(to >= length ? null : to);
+  };
   const toggle = () => {
-    if (!playing && at >= length) {
-      move(0);
+    if (!playing && stopped === null) {
+      position.current = 0;
+      setStopped(0);
     }
     setPlaying(!playing);
   };
-  const seek = (to: number) => {
-    setPlaying(false);
-    move(to);
-  };
-  return { at, playing, toggle, seek };
+  return { at: Math.min(stopped ?? length, length), playing, toggle, seek };
 }

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { idOf, remember, type Finding, type Report } from './report';
-import { arrange, blocksOf, left, outcomes, replayOf, scaleOf } from './view';
+import { remember, type Finding, type Report } from './report';
+import { arrange, bestOf, blocksOf, changeOf, coveredBy, fitting, left, leftOf, outcomes, replayOf, scaleOf } from './view';
 
 const pets: Finding = {
   kind: 'LAZY_ASSOCIATION', repositoryMethod: 'OwnerRepository.findAll', calledFrom: 'OwnerController.list',
@@ -19,13 +19,15 @@ describe('replayOf', () => {
     const { now, fixed } = replayOf(pets);
     expect(now).toHaveLength(21);
     expect(now[0]).toEqual({ label: 'OwnerRepository.findAll', extra: false });
-    expect(now[1]).toEqual({ label: 'Owner.pets', extra: true });
+    expect(now[1]).toEqual({ label: 'Owner.pets', extra: false });
+    expect(now.filter(s => s.extra)).toHaveLength(pets.avoidableQueries / pets.affectedCalls);
     expect(fixed).toEqual([{ label: 'OwnerRepository.findAll with Owner.pets', extra: false }]);
   });
   test('a batch size loads up to 16 pieces with one query', () => {
     const batch = { ...pets, suggestion: 'set spring.jpa.properties.hibernate.default_batch_fetch_size (why)' };
     expect(replayOf(batch).fixed.map(s => s.label)).toEqual(
       ['OwnerRepository.findAll', 'Owner.pets, 16 at once', 'Owner.pets, 4 at once']);
+    expect(replayOf(batch).now.filter(s => !s.extra)).toHaveLength(3);
   });
   test('a loop: every query but the first is extra', () => {
     const { now, fixed } = replayOf(loop);
@@ -85,10 +87,52 @@ describe('history', () => {
   });
 });
 
-describe('left', () => {
-  test('counts what remains when some fixes are tried', () => {
-    expect(left([pets, loop], new Set())).toBe(48);
-    expect(left([pets, loop], new Set([idOf(pets)]))).toBe(10);
+describe('trying fixes', () => {
+  // PetClinic, each page used three times. What is left was measured with each change really made.
+  const lazy = (endpoint: string, calledFrom: string, association: string, calls: number, extraQueries: number, suggestion: string): Finding =>
+    ({ ...pets, endpoint, calledFrom, association, calls, affectedCalls: calls, extraQueries, avoidableQueries: extraQueries - calls, suggestion });
+  const owners = '@EntityGraph(attributePaths = "pets") on OwnerRepository.findByLastNameStartingWith';
+  const vets = '@EntityGraph(attributePaths = "specialties") on VetRepository.findAll';
+  const types = { ...loop, affectedCalls: 3, calls: 3, extraQueries: 18, avoidableQueries: 15 };
+  const search = lazy('GET /owners?lastName', 'OwnerController.find', 'Owner.pets', 3, 15, owners);
+  const paged = lazy('GET /owners?lastName,page', 'OwnerController.find', 'Owner.pets', 3, 15, owners);
+  const vetsJson = lazy('GET /vets', 'VetController.showResourcesVetList', 'Vet.specialties', 1, 6, vets);
+  const vetsHtml = lazy('GET /vets.html', 'VetController.findPaginated', 'Vet.specialties', 1, 5, vets);
+  const visits = lazy('GET /owners/{ownerId}', 'OwnerController.findOwner', 'Owner.pets.visits', 3, 6,
+    'set spring.jpa.properties.hibernate.default_batch_fetch_size (why)');
+  const all = [types, search, paged, vetsJson, vetsHtml, visits];
+  const after = (...fixes: Finding[]) => left(all, new Set(fixes.map(changeOf)));
+
+  test('one entity graph fixes every page that calls its method from the same place', () => {
+    expect(after()).toBe(51);
+    expect(after(search)).toBe(27);
+    expect(coveredBy(search, all)).toEqual([paged]);
+  });
+  test('the batch size works for every lazy association', () => {
+    expect(after(visits)).toBe(15);
+    expect(coveredBy(visits, all)).toEqual([search, paged, vetsJson, vetsHtml]);
+  });
+  test('two overloads can share a name, so other callers are not counted', () => {
+    expect(after(vetsJson)).toBe(46);
+  });
+  test('the batch size leaves one query for each 16', () => {
+    const many = lazy('GET /all', 'A.all', 'A.b', 2, 80, 'set spring.jpa.properties.hibernate.default_batch_fetch_size (why)');
+    expect(leftOf(many, new Set([changeOf(many)]))).toBe(4);
+  });
+  test('two loops with the same advice are two fixes', () => {
+    expect(changeOf(types)).not.toBe(changeOf({ ...types, calledFrom: 'VisitService.all:3' }));
+  });
+  test('the best fix leaves the fewest queries, given those already tried', () => {
+    expect(bestOf(all, new Set())).toBe(visits);
+    expect(bestOf(all, new Set([changeOf(visits)]))).toBe(types);
+    expect(bestOf(all, new Set(all.map(changeOf)))).toBeUndefined();
+  });
+});
+
+describe('fitting', () => {
+  test('keeps the towers with the most queries, in their order', () => {
+    expect(fitting([loop, pets, { ...loop, extraQueries: 99 }], 2).map(f => f.extraQueries)).toEqual([40, 99]);
+    expect(fitting([loop, pets], 5)).toEqual([loop, pets]);
   });
 });
 

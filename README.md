@@ -65,13 +65,14 @@ Each N+1 is also logged once while the application runs, as soon as three calls 
 fetchwise.dashboard.enabled=true
 ```
 
-![The page for Spring PetClinic with one fix tried: 39 of 51 unneeded queries are left](docs/dashboard.png)
+![The page for Spring PetClinic with the best fix tried: 15 of 51 unneeded queries are left](docs/dashboard.png)
 
-*Spring PetClinic with one of the six fixes tried.*
+*Spring PetClinic with the best fix tried: one setting would leave 15 of 51 unneeded queries. With the setting
+really made, the same pages also ran 15.*
 
-Every line is a query. Wide towers ran many queries in all, tall ones many per request. Switch on "Try this
-fix" and its tower falls and the total goes down, so you can see which fix is worth doing first, before you
-change any code. Play a request to follow its queries one by one, now and with the fix.
+Every line is a query. Wide towers ran many queries in all, tall ones many per request. "Try the best
+fix" picks the change that saves the most, and its towers fall before you change any code. One change often
+helps several pages, and the page counts that. Play a request to follow its queries one by one, now and with the fix.
 
 Fixing an N+1 means a restart, and a restart empties the report. The page remembers the last run in your
 browser and shows what became of each finding: no extra queries in so many requests, or not used yet, so an endpoint

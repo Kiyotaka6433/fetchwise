@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Replay } from './Replay';
 import { fixOf, type Finding } from './report';
-import { nameOf, number, place, unitOf } from './text';
+import { count, nameOf, number, place, unitOf } from './text';
 
 interface Props {
   finding: Finding;
@@ -10,9 +10,11 @@ interface Props {
   onTry: () => void;
   /** What remains of all queries with this fix in, as text. */
   leaves: string;
+  /** Other findings that this fix helps too. */
+  covers: Finding[];
 }
 
-export function Detail({ finding: f, tried, playAtOnce, onTry, leaves }: Props) {
+export function Detail({ finding: f, tried, playAtOnce, onTry, leaves, covers }: Props) {
   const fix = fixOf(f.suggestion);
   return (
     <article aria-label={nameOf(f)}>
@@ -26,6 +28,12 @@ export function Detail({ finding: f, tried, playAtOnce, onTry, leaves }: Props) 
         <input type="checkbox" role="switch" checked={tried} onChange={onTry} />
         <span>Try this fix: <b>{leaves}</b> left</span>
       </label>
+      {covers.length > 0 ? (
+        <p className="covers">
+          The same change also helps {covers.map(o => `${nameOf(o)} in ${place(o.endpoint)}`).slice(0, 4).join(', ')}
+          {covers.length > 4 ? ` and ${count(covers.length - 4, 'more place')}` : ''}.
+        </p>
+      ) : null}
 
       <h3>Where</h3>
       <dl>
