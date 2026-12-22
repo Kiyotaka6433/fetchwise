@@ -9,7 +9,9 @@ import jakarta.persistence.metamodel.Metamodel;
 import jakarta.persistence.metamodel.PluralAttribute;
 import jakarta.persistence.metamodel.SingularAttribute;
 import jakarta.persistence.metamodel.Type;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.ManyToMany;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.OneToOne;
 import java.lang.reflect.AccessibleObject;
@@ -83,6 +85,22 @@ public final class EntityModel {
         return value == null || value.isEmpty() ? null : value;
     }
 
+    /** Whether the association is mapped EAGER: to-ones are by default, collections only if they say so. */
+    private static boolean eager(Member member) {
+        if (!(member instanceof AnnotatedElement element)) {
+            return false;
+        }
+        ManyToOne manyToOne = element.getAnnotation(ManyToOne.class);
+        OneToOne oneToOne = element.getAnnotation(OneToOne.class);
+        OneToMany oneToMany = element.getAnnotation(OneToMany.class);
+        ManyToMany manyToMany = element.getAnnotation(ManyToMany.class);
+        FetchType fetch = manyToOne != null ? manyToOne.fetch()
+                : oneToOne != null ? oneToOne.fetch()
+                : oneToMany != null ? oneToMany.fetch()
+                : manyToMany != null ? manyToMany.fetch() : FetchType.LAZY;
+        return fetch == FetchType.EAGER;
+    }
+
     /**
      * Walks one entity's attributes, descending through embeddables. {@code relative} and
      * {@code members} track the path from the owner entity, so {@code contents.tags} comes out with
@@ -124,7 +142,7 @@ public final class EntityModel {
                 collection = false;
             }
             AssociationPath path = new AssociationPath(prefix + rel, parent, owner.getName(), idAttribute,
-                    rel, chain, collection, target, mappedBy(member));
+                    rel, chain, collection, target, mappedBy(member), eager(member));
             out.add(path);
             if (path.depth() < maxDepth) {
                 entity(target).ifPresent(t -> addPaths(t, path, path.path() + ".", out));

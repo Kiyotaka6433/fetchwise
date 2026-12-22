@@ -92,6 +92,10 @@ repository call ──► interceptor ──► real query ──► roots (enti
 
 ## Known limits (stated up front)
 
+- EAGER associations are loaded during the repository call, so nothing can be prefetched for them. In
+  `OBSERVE` mode the statements a call runs beyond its own query (and a page's count query) are shared out
+  over the root's EAGER paths, parent first, each taking at most one query per entity or batch it loaded.
+  Only annotations are read, not `orm.xml`.
 - A prefetch reads the association right after the repository call, as EAGER would. Lazy loading reads it at first use. If the code in between writes rows of that association without updating the in-memory collection, lazy loading would see them and the prefetched collection doesn't.
 - A prefetch query that fails is logged and the call's result is returned, but inside a transaction JPA may already have marked it for rollback.
 - One `EntityManagerFactory`, or a primary one. With several and no primary, fetchwise stays off.

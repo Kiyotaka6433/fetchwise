@@ -190,6 +190,9 @@ Statements were counted by Hibernate's own session log, not by fetchwise.
   fetchwise looks only at what is loaded after the call, and its report said it had seen no N+1. With the
   associations LAZY it found 15 patterns and removed most of them. One batch size setting does nearly as
   well, and needs no LAZY.
+  **Fixed on `main`:** `OBSERVE` mode now also counts the statements during each repository call. On the
+  same app it reported 11 patterns, such as `Owner.pets` with 40 extra queries for the list of owners, each
+  with a fix. It still doesn't prefetch them: an EAGER association is already loaded when the call returns.
 - **Nothing broke.** Every response of the Twitter backend and spring-petclinic-rest was the same with and
   without fetchwise. The blog orders its generated notes differently at each start, so there I checked
   that title, text and author belonged together on 1,500 notes.
@@ -381,9 +384,10 @@ the context per handler method is the obvious next step.
 - Repository calls in a loop are reported, but fetchwise never fixes them itself: no fetch plan can
   remove them. They are seen only in `OBSERVE` mode, and only inside an HTTP request or a transaction.
   A background job with neither has nothing to count them in.
-- **EAGER associations are not reported.** Hibernate loads them during the repository call, and fetchwise looks
-  only at what is loaded after it. An application full of EAGER associations can run dozens of queries per
-  request while the report says it saw no N+1.
+- EAGER associations are reported only in `OBSERVE` mode, and only when they are mapped with annotations
+  (`orm.xml` is not read). The extra statements of a call are shared out over its EAGER paths, parent first,
+  so when several are loaded one by one the split between them is an estimate; their total is measured.
+  The other modes never change them, because they are already loaded when the call returns.
 - Two applications measured in detail and three more briefly are evidence, not proof.
 
 ## Adding it

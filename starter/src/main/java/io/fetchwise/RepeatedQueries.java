@@ -125,7 +125,7 @@ final class RepeatedQueries {
         }
     }
 
-    private static boolean writes(Method method) {
+    static boolean writes(Method method) {
         return WRITES.stream().anyMatch(method.getName()::startsWith)
                 || AnnotatedElementUtils.hasAnnotation(method, Modifying.class);
     }

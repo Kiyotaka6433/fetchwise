@@ -11,8 +11,9 @@ import java.util.stream.Stream;
 import org.hibernate.Version;
 
 /**
- * The N+1 queries seen so far, who causes them and what would fix each one. There are two kinds: an
- * association loaded piece by piece after a repository call, and a repository method called in a loop.
+ * The N+1 queries seen so far, who causes them and what would fix each one. There are three kinds: an
+ * association loaded piece by piece after a repository call, an EAGER association loaded piece by piece
+ * during the call, and a repository method called in a loop.
  *
  * <p>It is filled when a Hibernate session ends and is complete only in
  * {@link FetchwiseProperties.Mode#OBSERVE}. The other modes list the associations that are still lazy
@@ -30,9 +31,12 @@ public final class FetchwiseReport {
     private final Map<Key, Stats> stats = new ConcurrentHashMap<>();
     private final Map<RepeatKey, Stats> repeats = new ConcurrentHashMap<>();
 
-    /** @param collections how many of the path's hops are collections */
+    /**
+     * @param collections how many of the path's hops are collections
+     * @param eager       the path is mapped EAGER and was loaded during the call
+     */
     record Key(String repositoryMethod, String calledFrom, String endpoint, String entity, String path,
-               int collections, boolean paged) {
+               int collections, boolean paged, boolean eager) {
     }
 
     /** A line of the application that calls a repository method. */
@@ -100,6 +104,8 @@ public final class FetchwiseReport {
     public enum Kind {
         /** An association read after the call, loaded with one query per entity or batch. */
         LAZY_ASSOCIATION,
+        /** An EAGER association that Hibernate loaded during the call, with one query per entity or batch. */
+        EAGER_ASSOCIATION,
         /** The same line runs a repository method again and again with the same arguments. */
         SAME_QUERY,
         /** The same line runs a repository method once for each of several values. */
@@ -131,6 +137,9 @@ public final class FetchwiseReport {
                 case LAZY_ASSOCIATION -> String.format(Locale.ROOT,
                         "loads %s one piece at a time: %.1f extra queries per call (%d of %d calls read it)",
                         association, each, affectedCalls, calls);
+                case EAGER_ASSOCIATION -> String.format(Locale.ROOT,
+                        "loads %s, mapped EAGER, one piece at a time during the call: %.1f extra queries per call"
+                                + " (%d of %d calls)", association, each, affectedCalls, calls);
                 case SAME_QUERY -> String.format(Locale.ROOT, "runs the same query %.1f times per %s (%d of %d %ss)",
                         each, unit, affectedCalls, calls, unit);
                 case QUERY_PER_VALUE -> String.format(Locale.ROOT, "runs one query per value: %.1f per %s (%d of %d %ss)",
@@ -169,8 +178,9 @@ public final class FetchwiseReport {
     }
 
     private static Finding finding(Key key, Stats s) {
-        return new Finding(Kind.LAZY_ASSOCIATION, key.repositoryMethod(), withoutLambda(key.calledFrom()), readable(key.endpoint()),
-                key.entity() + "." + key.path(), s.calls, s.used, s.queries, s.avoidable, suggestion(key));
+        return new Finding(key.eager() ? Kind.EAGER_ASSOCIATION : Kind.LAZY_ASSOCIATION, key.repositoryMethod(), withoutLambda(key.calledFrom()), readable(key.endpoint()),
+                key.entity() + "." + key.path(), s.calls, s.used, s.queries, s.avoidable,
+                key.eager() ? suggestion(key) + "; or make it LAZY if most callers don't read it" : suggestion(key));
     }
 
     private static Finding finding(RepeatKey key, Stats s) {
@@ -232,7 +242,7 @@ public final class FetchwiseReport {
     public String toString() {
         List<Finding> findings = findings();
         if (findings.isEmpty()) {
-            return "fetchwise report: no N+1 queries seen after repository calls (EAGER associations are not checked)";
+            return "fetchwise report: no N+1 queries seen";
         }
         return "fetchwise report: " + findings.size()
                 + (findings.size() == 1 ? " N+1 query pattern" : " N+1 query patterns")

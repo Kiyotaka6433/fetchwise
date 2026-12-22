@@ -53,6 +53,8 @@ public final class RepositoryCallInterceptor {
     private final FetchwiseMetrics metrics;
     /** Null outside OBSERVE mode. */
     private final RepeatedQueries repeated;
+    /** Null outside OBSERVE mode. */
+    private final EagerLoads eager;
     private final Set<String> staticPaths;
     private final Random seeded;
     private final FanoutStats fanout = new FanoutStats();
@@ -72,6 +74,7 @@ public final class RepositoryCallInterceptor {
         int announceAt = observe ? properties.getMinObservations() : 0;
         this.tracker = new SessionTracker(predictor, metrics, fanout, report, rule.lazyBatchSize(), announceAt);
         this.repeated = observe ? new RepeatedQueries(resolver, report, metrics, announceAt) : null;
+        this.eager = observe ? new EagerLoads(model, resolver, report, rule.lazyBatchSize(), announceAt) : null;
         this.staticPaths = Set.copyOf(properties.getStaticPaths());
         this.seeded = properties.getSeed() != 0 ? new Random(properties.getSeed()) : null;
     }
@@ -89,7 +92,13 @@ public final class RepositoryCallInterceptor {
         EntityManager em = boundEntityManager();
         if (em == null) {
             metrics.skippedNoSession.incrementAndGet();
-            return repeated == null ? invocation.proceed() : repeated.withoutSession(repository, invocation);
+            if (repeated == null) {
+                return invocation.proceed();
+            }
+            int before = StatementCounter.onThisThread();
+            Object result = repeated.withoutSession(repository, invocation);
+            checkEager(repository, invocation.getMethod(), result, StatementCounter.onThisThread() - before);
+            return result;
         }
         RepeatedQueries.Open queries = null;
         int ranBefore = 0;
@@ -112,6 +121,9 @@ public final class RepositoryCallInterceptor {
                 repeated.add(queries, repository, invocation.getMethod(), invocation.getArguments());
             }
             List<Object> roots = roots(result);
+            if (queries != null && !roots.isEmpty()) {
+                checkEager(repository, invocation.getMethod(), result, queries.statements() - ranBefore, roots);
+            }
             if (roots.isEmpty()) {
                 return result;
             }
@@ -205,6 +217,30 @@ public final class RepositoryCallInterceptor {
             metrics.overheadNanos.addAndGet(System.nanoTime() - start - prefetchTime);
         }
         return result;
+    }
+
+    /** In OBSERVE mode, reports the EAGER associations that the call loaded one piece at a time. */
+    private void checkEager(Class<?> repository, Method method, Object result, int statements) {
+        if (statements > 1 && !method.isDefault() && !RepeatedQueries.writes(method)) {
+            long start = System.nanoTime();
+            try {
+                checkEager(repository, method, result, statements, roots(result));
+            } catch (RuntimeException e) {
+                metrics.errors.incrementAndGet();
+                log.warn("fetchwise could not check a call for EAGER loads", e);
+            }
+            metrics.overheadNanos.addAndGet(System.nanoTime() - start);
+        }
+    }
+
+    private void checkEager(Class<?> repository, Method method, Object result, int statements, List<Object> roots) {
+        if (statements <= 1 || roots.isEmpty()) {
+            return;
+        }
+        Class<?> rootClass = Hibernate.getClass(roots.get(0));
+        List<Object> sameClass = new ArrayList<>(roots);
+        sameClass.removeIf(r -> Hibernate.getClass(r) != rootClass);
+        eager.check(repository, method, result, sameClass, statements);
     }
 
     private boolean decide(CallContext context, String rootName, AssociationPath path, int lazyLoads) {

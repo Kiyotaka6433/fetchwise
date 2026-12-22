@@ -33,11 +33,13 @@ public final class AssociationPath {
     private final boolean collection;
     private final Class<?> targetType;
     private final String mappedBy;
+    private final boolean eager;
 
     AssociationPath(String path, AssociationPath parent, String ownerEntityName, String ownerIdAttribute,
                     String relativePath, List<Member> members, boolean collection, Class<?> targetType,
-                    String mappedBy) {
+                    String mappedBy, boolean eager) {
         this.mappedBy = mappedBy;
+        this.eager = eager;
         this.path = path;
         this.parent = parent;
         this.depth = parent == null ? 1 : parent.depth + 1;
@@ -60,6 +62,10 @@ public final class AssociationPath {
     public Class<?> targetType() { return targetType; }
     /** The attribute on the target that owns this association ({@code mappedBy}), or null. */
     public String mappedBy() { return mappedBy; }
+    /** Whether this hop is mapped EAGER, so Hibernate loads it while the query that loads its owners runs. */
+    public boolean isEager() { return eager; }
+    /** Whether every hop from the root is EAGER, so a query for the roots loads this path too. */
+    public boolean isEagerFromRoot() { return eager && (parent == null || parent.isEagerFromRoot()); }
 
     /** Marker for "can't tell without loading something", e.g. an uninitialized proxy owner. */
     public static final Object UNREACHABLE = new Object();

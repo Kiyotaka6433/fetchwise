@@ -184,7 +184,7 @@ final class SessionTracker {
                 collections += p.isCollection() ? 1 : 0;
             }
             return new FetchwiseReport.Key(site.substring(0, at), site.substring(at + 1), context.endpoint(),
-                    rootName, path.path(), collections, paged);
+                    rootName, path.path(), collections, paged, false);
         }
     }
 

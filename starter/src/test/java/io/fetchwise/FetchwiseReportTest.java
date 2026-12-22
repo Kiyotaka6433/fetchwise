@@ -10,7 +10,7 @@ class FetchwiseReportTest {
     private final FetchwiseReport report = new FetchwiseReport();
 
     private static Key key(String path) {
-        return new Key("OwnerRepository.findAll", "OwnerController.list", "GET /owners?", "Owner", path, 1, false);
+        return new Key("OwnerRepository.findAll", "OwnerController.list", "GET /owners?", "Owner", path, 1, false, false);
     }
 
     @Test
