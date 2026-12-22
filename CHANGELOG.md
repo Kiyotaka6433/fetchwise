@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0, 22 December 2026
 
 - **A page that shows the report while the application runs.** Set `fetchwise.dashboard.enabled=true` and
   open `/fetchwise/`. It draws every query, lists the N+1 queries by endpoint with the fix for each, and

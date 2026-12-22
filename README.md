@@ -59,7 +59,7 @@ Each N+1 is also logged once while the application runs, as soon as three calls 
 
 ### See it while the application runs
 
-*Not in 0.2.0 yet; it is on `main`.* Add one more property and open `http://localhost:8080/fetchwise/`:
+Since 0.3.0. Add one more property and open `http://localhost:8080/fetchwise/`:
 
 ```properties
 fetchwise.dashboard.enabled=true
