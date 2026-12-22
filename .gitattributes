@@ -6,3 +6,7 @@ gradlew  text eol=lf
 *.jar    binary
 *.png    binary
 *.jpg    binary
+
+# Built by dashboard/ and compared in CI, so the bytes must not change.
+starter/src/main/resources/io/fetchwise/dashboard/* text eol=lf
+dashboard/** text eol=lf

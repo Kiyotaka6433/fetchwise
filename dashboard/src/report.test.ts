@@ -1,0 +1,72 @@
+import { describe, expect, test } from 'vitest';
+import { byEndpoint, fixOf, gone, remember, type Finding, type Report } from './report';
+
+const pets: Finding = {
+  kind: 'EAGER_ASSOCIATION', repositoryMethod: 'OwnerRepository.findAll', calledFrom: 'OwnerController.list',
+  endpoint: 'GET /owners', association: 'Owner.pets', calls: 2, affectedCalls: 2, extraQueries: 20,
+  avoidableQueries: 18, suggestion: '@EntityGraph(attributePaths = "pets") on OwnerRepository.findAll',
+};
+const loop: Finding = {
+  ...pets, kind: 'QUERY_PER_VALUE', repositoryMethod: 'PetRepository.findById', calledFrom: 'VisitService.all:31',
+  endpoint: 'GET /visits', association: null, avoidableQueries: 30,
+};
+const report = (startedAt: number, findings: Finding[], seen: Report['seen'] = []): Report =>
+  ({ mode: 'OBSERVE', startedAt, findings, seen });
+
+describe('byEndpoint', () => {
+  test('puts the endpoint with the most avoidable queries first', () => {
+    const groups = byEndpoint([loop, pets, { ...pets, association: 'Pet.type', avoidableQueries: 20 }]);
+    expect(groups.map(g => [g.endpoint, g.avoidable])).toEqual([['GET /owners', 38], ['GET /visits', 30]]);
+  });
+});
+
+describe('gone', () => {
+  test('says a finding was not seen again when its endpoint ran', () => {
+    const now = report(2, [], [{ endpoint: 'GET /owners', calledFrom: 'OwnerController.list', times: 4 }]);
+    expect(gone(report(1, [pets]), now)).toEqual([{ finding: pets, times: 4 }]);
+  });
+  test('does not claim anything about an endpoint that did not run yet', () => {
+    expect(gone(report(1, [pets]), report(2, []))).toEqual([{ finding: pets, times: 0 }]);
+  });
+  test('ignores a finding that is still there, even when its line moved', () => {
+    expect(gone(report(1, [loop]), report(2, [{ ...loop, calledFrom: 'VisitService.all:35' }]))).toEqual([]);
+  });
+  test('outside a request, goes by the method that ran', () => {
+    const job = { ...loop, endpoint: 'none' };
+    const other = { endpoint: 'none', calledFrom: 'Other.job', times: 9 };
+    const same = { endpoint: 'none', calledFrom: 'VisitService.all', times: 2 };
+    expect(gone(report(1, [job]), report(2, [], [other]))[0]?.times).toBe(0);
+    expect(gone(report(1, [job]), report(2, [], [other, same]))[0]?.times).toBe(2);
+  });
+});
+
+describe('remember', () => {
+  test('keeps the last report of a run as the run before once the application restarts', () => {
+    const first = report(1, [pets]);
+    const second = report(2, []);
+    const memory = remember(remember({}, first), second);
+    expect(memory).toEqual({ previous: first, current: second });
+    expect(remember(memory, report(2, [loop])).previous).toEqual(first);
+  });
+  test('a run that found nothing and saw nothing does not replace the one before', () => {
+    const memory = { previous: report(1, [pets]), current: report(2, []) };
+    expect(remember(memory, report(3, [])).previous?.startedAt).toBe(1);
+  });
+});
+
+describe('fixOf', () => {
+  test('separates what to type from where', () => {
+    expect(fixOf(pets.suggestion)).toEqual({
+      code: '@EntityGraph(attributePaths = "pets")', text: 'Add this to OwnerRepository.findAll' });
+    expect(fixOf(pets.suggestion + "; or make it LAZY if most callers don't read it").text)
+      .toBe("Add this to OwnerRepository.findAll; or make it LAZY if most callers don't read it");
+  });
+  test('turns the batch size advice into a setting', () => {
+    expect(fixOf('set spring.jpa.properties.hibernate.default_batch_fetch_size (why)')).toEqual({
+      code: 'spring.jpa.properties.hibernate.default_batch_fetch_size=16', text: 'Add this setting (why)' });
+  });
+  test('leaves other advice as it is', () => {
+    expect(fixOf('collect the ids and call findAllById(ids) once')).toEqual({
+      code: null, text: 'Collect the ids and call findAllById(ids) once' });
+  });
+});

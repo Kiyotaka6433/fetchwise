@@ -21,6 +21,25 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
       - run: ./gradlew build --no-daemon
 
+  # The built page is committed, so that building the starter needs no Node. It must match its source.
+  dashboard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: dashboard
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: dashboard/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: git diff --exit-code -- ../starter/src/main/resources/io/fetchwise/dashboard
+
   # The starter promises Java 17 and Spring Boot 3, so both run here.
   java17:
     runs-on: ubuntu-latest

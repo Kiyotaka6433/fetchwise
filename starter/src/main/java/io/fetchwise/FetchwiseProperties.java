@@ -52,6 +52,18 @@ public class FetchwiseProperties {
      */
     private List<String> applicationPackages = new ArrayList<>();
 
+    private final Dashboard dashboard = new Dashboard();
+
+    /** The page at {@code /fetchwise/}. */
+    public static class Dashboard {
+
+        /** Serve the page. It names classes and endpoints, so turn it on only where you develop. */
+        private boolean enabled = false;
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+    }
+
     public enum Mode {
         /** Do nothing at all. */
         OFF,
@@ -67,6 +79,7 @@ public class FetchwiseProperties {
         LEARNED
     }
 
+    public Dashboard getDashboard() { return dashboard; }
     public Mode getMode() { return mode; }
     public void setMode(Mode mode) { this.mode = mode; }
     public double getExploration() { return exploration; }

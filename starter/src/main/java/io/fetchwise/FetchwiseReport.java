@@ -4,6 +4,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -169,6 +170,32 @@ public final class FetchwiseReport {
                         .thenComparing(Finding::association, Comparator.nullsFirst(Comparator.naturalOrder()))
                         .thenComparing(Finding::calledFrom).thenComparing(Finding::endpoint))
                 .toList();
+    }
+
+    /** An application method that ran queries, and in how many requests or transactions at least. */
+    record Seen(String endpoint, String calledFrom, long times) {
+    }
+
+    /**
+     * What ran at all, with or without a finding, so that a finding that is gone can be told from code that
+     * did not run yet. Filled only in {@link FetchwiseProperties.Mode#OBSERVE}.
+     */
+    List<Seen> seen() {
+        Map<List<String>, Long> times = new TreeMap<>(
+                Comparator.<List<String>, String>comparing(k -> k.get(0)).thenComparing(k -> k.get(1)));
+        repeats.forEach((key, s) -> {
+            synchronized (s) {
+                // Several lines of one method run in the same requests, so the busiest one counts.
+                times.merge(List.of(readable(key.endpoint()), withoutLine(withoutLambda(key.calledFrom()))),
+                        s.calls, Math::max);
+            }
+        });
+        return times.entrySet().stream().map(e -> new Seen(e.getKey().get(0), e.getKey().get(1), e.getValue()))
+                .toList();
+    }
+
+    private static String withoutLine(String calledFrom) {
+        return calledFrom.replaceFirst(":-?\\d+$", "");
     }
 
     /** Forgets everything, e.g. between two tests. */

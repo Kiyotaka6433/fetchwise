@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **A page that shows the report while the application runs.** Set `fetchwise.dashboard.enabled=true` and
+  open `/fetchwise/`. It lists the N+1 queries by endpoint with the fix for each, and after a restart it
+  shows which ones of the last run are gone and which endpoints have not been used yet. It is off by
+  default and only for Spring MVC applications.
+
 ## 0.2.0, 22 December 2026
 
 - **EAGER associations are reported.** Hibernate loads an EAGER association during the repository call,
