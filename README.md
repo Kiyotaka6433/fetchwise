@@ -57,6 +57,26 @@ formatter about each option of the pet type list, and the formatter runs the que
 
 Each N+1 is also logged once while the application runs, as soon as three calls have shown it.
 
+### See it while the application runs
+
+*Not in 0.2.0 yet; it is on `main`.* Add one more property and open `http://localhost:8080/fetchwise/`:
+
+```properties
+fetchwise.dashboard.enabled=true
+```
+
+![The page after a fix in PetClinic: two places still run extra queries, two are clean since the restart, and two have not been used yet](docs/dashboard.png)
+
+*Spring PetClinic after adding the first suggested `@EntityGraph` and restarting.*
+
+Fixing an N+1 means a restart, and a restart empties the report. The page remembers the last run in your
+browser and shows what became of each finding: clean so far, or not used yet, so an endpoint nobody
+called doesn't pass for fixed.
+
+The page is off by default because it names your classes and endpoints. Turn it on where you develop, not
+in production. It only reads, loads nothing from other sites, and needs Spring MVC. With Spring Security,
+allow `/fetchwise/**` yourself.
+
 ## Fail a test when someone adds an N+1
 
 Put `@FailOnNPlusOne` on a Spring test class. It turns on `OBSERVE` mode for that class, and each test
@@ -422,6 +442,7 @@ version. The application needs Spring Data JPA with Hibernate already; without t
 |---|---|---|
 | `fetchwise.enabled` | `true` | turn the starter off entirely |
 | `fetchwise.mode` | `COUNTING_ENDPOINT` | `OFF`, `OBSERVE`, `STATIC`, `COUNTING`, `COUNTING_ENDPOINT`, `LEARNED` |
+| `fetchwise.dashboard.enabled` | `false` | serve the page at `/fetchwise/` |
 | `fetchwise.exploration` | `0.05` | share of calls that never prefetch, so labels keep coming |
 | `fetchwise.confidence` | `1.0` | standard errors subtracted from the use rate before deciding |
 | `fetchwise.min-observations` | `3` | labels needed before a path can be prefetched, or an N+1 logged in `OBSERVE` |
@@ -433,6 +454,10 @@ learned model. Set `hibernate.default_batch_fetch_size` as well: fetchwise reads
 prefetches where batching alone would still cost more.
 
 ## Building and running
+
+The page is a small React application in [`dashboard/`](dashboard). Its build is committed in the starter,
+so you need Node only to change it: `npm ci`, then `npm run dev` next to an application on port 8080, and
+`npm run build` when you are done.
 
 The starter compiles for Java 17. The benchmark and its two apps need JDK 25 or newer, so the whole
 build does too.
