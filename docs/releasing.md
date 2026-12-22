@@ -27,6 +27,8 @@
    ./gradlew -Prelease "-Psigning.gnupg.executable=C:/Program Files/Git/usr/bin/gpg.exe" :starter:centralBundle
    ```
 
+   With more than one key on the computer, add `-Psigning.gnupg.keyName=FINGERPRINT`, or gpg may pick the wrong one.
+
 3. Upload `starter/build/fetchwise-VERSION-central.zip` under *Publish Component*, wait for the
    validation, and press *Publish*. **A published version can never be changed or removed.**
 4. Tag the commit `vVERSION` and push the tag.
