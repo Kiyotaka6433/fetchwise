@@ -20,7 +20,7 @@
 
 ## Every release
 
-1. Set `version` in `build.gradle.kts`, commit, and wait for CI.
+1. Set `version` in `build.gradle.kts`, add the release to `CHANGELOG.md`, commit, and wait for CI.
 2. Build the signed bundle:
 
    ```powershell
