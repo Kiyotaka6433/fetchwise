@@ -404,14 +404,14 @@ the context per handler method is the obvious next step.
 fetchwise is [on Maven Central](https://central.sonatype.com/artifact/io.github.kiyotaka6433/fetchwise-spring-boot-starter).
 
 ```kotlin
-implementation("io.github.kiyotaka6433:fetchwise-spring-boot-starter:0.1.0")
+implementation("io.github.kiyotaka6433:fetchwise-spring-boot-starter:0.2.0")
 ```
 
 ```xml
 <dependency>
     <groupId>io.github.kiyotaka6433</groupId>
     <artifactId>fetchwise-spring-boot-starter</artifactId>
-    <version>0.1.0</version>
+    <version>0.2.0</version>
 </dependency>
 ```
 
