@@ -11,14 +11,12 @@ import java.util.concurrent.CountDownLatch;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.context.TestContextManager;
 import org.springframework.test.context.TestExecutionListener;
 import org.springframework.test.context.TestExecutionListeners;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.springframework.util.ReflectionUtils;
 
 /**
  * Runs sample test classes through Spring's own test callbacks, as JUnit would. The samples have no
@@ -165,35 +163,7 @@ class FailOnNPlusOneTest {
                 .hasMessageContaining("no active fetchwise");
     }
 
-    /** One test method, with the callbacks in the order JUnit's Spring extension makes them. */
     private static void run(Class<?> type, String name) {
-        try {
-            TestContextManager manager = new TestContextManager(type);
-            var constructor = type.getDeclaredConstructor();
-            constructor.setAccessible(true);
-            Object test = constructor.newInstance();
-            var method = ReflectionUtils.findMethod(type, name);
-            method.setAccessible(true);
-            manager.beforeTestClass();
-            manager.prepareTestInstance(test);
-            manager.beforeTestMethod(test, method);
-            manager.beforeTestExecution(test, method);
-            Throwable failure = null;
-            try {
-                method.invoke(test);
-            } catch (java.lang.reflect.InvocationTargetException e) {
-                failure = e.getCause();
-            }
-            manager.afterTestExecution(test, method, failure);
-            manager.afterTestMethod(test, method, failure);
-            manager.afterTestClass();
-            if (failure != null) {
-                throw failure;
-            }
-        } catch (RuntimeException | Error e) {
-            throw e;
-        } catch (Throwable e) {
-            throw new AssertionError("the sample could not run", e);
-        }
+        SampleRunner.run(type, name);
     }
 }

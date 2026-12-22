@@ -69,6 +69,15 @@ in it fails if the application ran N+1 queries:
 class OwnerPagesTest { ... }
 ```
 
+It works the same in a test of the JPA layer alone. There it catches EAGER associations that a query
+loads one piece at a time, even when the test calls the repository itself:
+
+```java
+@DataJpaTest
+@FailOnNPlusOne
+class OwnerRepositoryTest { ... }
+```
+
 The failure shows the same findings and fixes as the report. To accept one you know about, name its
 association, its repository method or the method that calls it:
 `@FailOnNPlusOne(allow = "Owner.pets")`.

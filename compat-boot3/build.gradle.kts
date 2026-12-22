@@ -14,5 +14,6 @@ dependencies {
 
 sourceSets.test {
     java.srcDir("../starter/src/test/java")
+    java.exclude("io/fetchwise/eager/DataJpaSliceTest.java") // Boot 4 only; DataJpaSliceBoot3Test is its copy
     resources.srcDir("../starter/src/test/resources")
 }

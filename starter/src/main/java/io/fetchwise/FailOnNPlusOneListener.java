@@ -47,7 +47,7 @@ final class FailOnNPlusOneListener extends AbstractTestExecutionListener {
         }
         List<String> allowed = List.of(annotation.allow());
         List<Finding> found = report(test).findings().stream()
-                .filter(f -> !isIn(test.getTestClass(), f.calledFrom()))
+                .filter(f -> f.kind() == FetchwiseReport.Kind.EAGER_ASSOCIATION || !isIn(test.getTestClass(), f.calledFrom()))
                 .filter(f -> !allowed.contains(f.repositoryMethod())
                         && !allowed.contains(String.valueOf(f.association()))
                         && !allowed.contains(f.calledFrom().replaceFirst(":\\d+$", "")))
@@ -69,9 +69,7 @@ final class FailOnNPlusOneListener extends AbstractTestExecutionListener {
         FetchwiseProperties p = properties.getIfAvailable();
         if (p == null || context.getBeanProvider(RepositoryCallInterceptor.class).getIfAvailable() == null) {
             throw new IllegalStateException("@FailOnNPlusOne found no active fetchwise in this application. It needs Spring"
-                    + " Data JPA with one (or a primary) EntityManagerFactory, and fetchwise.enabled must not be false."
-                    + " A test of one slice, such as @DataJpaTest, also needs"
-                    + " @ImportAutoConfiguration(FetchwiseAutoConfiguration.class).");
+                    + " Data JPA with one (or a primary) EntityManagerFactory, and fetchwise.enabled must not be false.");
         }
         if (p.getMode() != Mode.OBSERVE) {
             throw new IllegalStateException("@FailOnNPlusOne needs fetchwise.mode=OBSERVE, but this test sets it to "

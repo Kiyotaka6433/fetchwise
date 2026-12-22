@@ -9,6 +9,8 @@
   saw no N+1. On [spring-petclinic-rest](https://github.com/spring-petclinic/spring-petclinic-rest) it now
   names 11 patterns, such as 40 extra queries for the list of owners. Only annotations are read, not
   `orm.xml`.
+- **`@FailOnNPlusOne` works in `@DataJpaTest`** with nothing else to import. EAGER findings count there even
+  when the test calls the repository itself.
 - **Fixed:** with `spring.main.lazy-initialization=true`, the report at shutdown was never printed.
 - The README has results on three applications fetchwise had never seen, and on two new data seeds.
 
