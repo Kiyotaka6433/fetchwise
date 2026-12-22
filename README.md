@@ -65,10 +65,10 @@ Since 0.3.0. Add one more property and open `http://localhost:8080/fetchwise/`:
 fetchwise.dashboard.enabled=true
 ```
 
-![The page for Spring PetClinic with the best fix tried: 15 of 51 unneeded queries are left](docs/dashboard.png)
+![The page filling up while Spring PetClinic is used, then the best fix being tried and one request replayed](docs/page.gif)
 
-*Spring PetClinic with the best fix tried: one setting would leave 15 of 51 unneeded queries. With the setting
-really made, the same pages also ran 15.*
+*Recorded with Spring PetClinic. The best fix is one setting and would leave 15 of 51 unneeded queries. With the
+setting really made, the same pages also ran 15.*
 
 Every line is a query. Wide towers ran many queries in all, tall ones many per request. "Try the best
 fix" picks the change that saves the most, and its towers fall before you change any code. One change often
@@ -79,8 +79,21 @@ browser and shows what became of each finding: no extra queries in so many reque
 nobody called doesn't pass for fixed.
 
 The page is off by default because it names your classes and endpoints. Turn it on where you develop, not
-in production. It only reads, loads nothing from other sites, and needs Spring MVC. With Spring Security,
-allow `/fetchwise/**` yourself.
+in production. It only reads, loads nothing from other sites, and needs Spring MVC.
+
+With Spring Security the page answers 403 or asks for a login until you allow it. This bean does that, only in the
+`dev` profile, and leaves your own rules alone:
+
+```java
+@Bean
+@Order(1)
+@Profile("dev")
+SecurityFilterChain fetchwisePage(HttpSecurity http) throws Exception {
+    return http.securityMatcher("/fetchwise/**")
+            .authorizeHttpRequests(requests -> requests.anyRequest().permitAll())
+            .build();
+}
+```
 
 ## Fail a test when someone adds an N+1
 
