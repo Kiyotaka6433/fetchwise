@@ -10,3 +10,4 @@ gradlew  text eol=lf
 # Built by dashboard/ and compared in CI, so the bytes must not change.
 starter/src/main/resources/io/fetchwise/dashboard/* text eol=lf
 dashboard/** text eol=lf
+*.woff2  binary

@@ -57,6 +57,8 @@ class DashboardTest {
             assertThat(page.getContentAsString()).contains("app.js", "app.css");
             assertThat(get_(context, "/fetchwise/app.js").getContentType()).startsWith("text/javascript");
             assertThat(get_(context, "/fetchwise/app.css").getContentType()).startsWith("text/css");
+            assertThat(get_(context, "/fetchwise/app.woff2").getContentType()).isEqualTo("font/woff2");
+            assertThat(page.getHeader("Content-Security-Policy")).contains("font-src 'self'");
         });
     }
 

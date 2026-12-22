@@ -45,7 +45,7 @@ describe('remember', () => {
     const first = report(1, [pets]);
     const second = report(2, []);
     const memory = remember(remember({}, first), second);
-    expect(memory).toEqual({ previous: first, current: second });
+    expect(memory).toMatchObject({ previous: first, current: second });
     expect(remember(memory, report(2, [loop])).previous).toEqual(first);
   });
   test('keeps a finding over several restarts until its endpoint has run', () => {
@@ -57,7 +57,9 @@ describe('remember', () => {
   });
   test('does not compare two applications that use the same address', () => {
     const other = { ...report(2, []), application: 'bank' };
-    expect(remember({ previous: report(0, [loop]), current: report(1, [pets]) }, other)).toEqual({ current: other });
+    const memory = remember({ previous: report(0, [loop]), current: report(1, [pets]) }, other);
+    expect(memory.previous).toBeUndefined();
+    expect(memory.history).toEqual([{ startedAt: 2, found: 0, unchecked: 0 }]);
   });
 });
 

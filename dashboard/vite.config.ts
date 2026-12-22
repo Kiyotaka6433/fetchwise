@@ -9,6 +9,7 @@ export default defineConfig({
     outDir: '../starter/src/main/resources/io/fetchwise/dashboard',
     emptyOutDir: true,
     modulePreload: false,
+    license: { fileName: 'licenses.md' },
     rollupOptions: {
       output: { entryFileNames: 'app.js', assetFileNames: 'app.[ext]' },
     },

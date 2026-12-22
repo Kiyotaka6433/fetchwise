@@ -18,7 +18,8 @@ final class DashboardHandler implements HttpRequestHandler {
     private static final Map<String, String> FILES = Map.of(
             "index.html", "text/html;charset=UTF-8",
             "app.js", "text/javascript;charset=UTF-8",
-            "app.css", "text/css;charset=UTF-8");
+            "app.css", "text/css;charset=UTF-8",
+            "app.woff2", "font/woff2");
 
     private final FetchwiseReport report;
     private final FetchwiseProperties.Mode mode;
@@ -53,7 +54,7 @@ final class DashboardHandler implements HttpRequestHandler {
                     ReportJson.write(report, mode, startedAt, application).getBytes(StandardCharsets.UTF_8));
         } else if (FILES.containsKey(name)) {
             response.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self';"
-                    + " connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+                    + " connect-src 'self'; img-src data:; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
             try (InputStream file = DashboardHandler.class.getResourceAsStream("dashboard/" + name)) {
                 if (file == null) {
                     response.sendError(HttpServletResponse.SC_NOT_FOUND);

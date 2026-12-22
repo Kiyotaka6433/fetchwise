@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { remember, type Memory, type Report } from './report';
 
 const EVERY = 2000;
-const STORE = 'fetchwise:' + location.pathname;
+const STORE = 'fetchwise:1:' + location.pathname;
 
 function load(): Memory {
   try {
@@ -28,6 +28,7 @@ export function useReport() {
   useEffect(() => {
     let timer = 0;
     let stopped = false;
+    let last = '';
     const ask = async () => {
       if (!document.hidden) {
         try {
@@ -35,11 +36,16 @@ export function useReport() {
           if (!response.ok) {
             throw new Error(String(response.status));
           }
-          const latest = (await response.json()) as Report;
+          const text = await response.text();
           if (stopped) {
             return;
           }
           setOnline(true);
+          if (text === last) {
+            return; // Nothing new, so nothing to draw.
+          }
+          const latest = JSON.parse(text) as Report;
+          last = text;
           setMemory(before => {
             const after = remember(before, latest);
             save(after);
@@ -51,11 +57,14 @@ export function useReport() {
           }
         }
       }
+    };
+    const again = async () => {
+      await ask();
       if (!stopped) {
-        timer = window.setTimeout(ask, EVERY);
+        timer = window.setTimeout(again, EVERY);
       }
     };
-    void ask();
+    void again();
     return () => {
       stopped = true;
       clearTimeout(timer);

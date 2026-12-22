@@ -73,22 +73,39 @@ export function gone(previous: Report, current: Report): Gone[] {
   }));
 }
 
+/** How many places had an N+1 in one run, and how many of the run before it has not reached yet. */
+export interface Run {
+  startedAt: number;
+  found: number;
+  unchecked: number;
+}
+
 export interface Memory {
   previous?: Report;
   current?: Report;
+  history?: Run[];
+}
+
+const MOST_RUNS = 8;
+
+function withRun(memory: Memory, latest: Report): Memory {
+  const unchecked = memory.previous ? gone(memory.previous, latest).filter(g => g.times === 0).length : 0;
+  const before = (memory.history ?? []).filter(run => run.startedAt !== latest.startedAt);
+  const run = { startedAt: latest.startedAt, found: latest.findings.length, unchecked };
+  return { ...memory, current: latest, history: [...before, run].slice(-MOST_RUNS) };
 }
 
 export function remember(memory: Memory, latest: Report): Memory {
   const { current, previous } = memory;
   if (current && current.application !== latest.application) {
-    return { current: latest };
+    return withRun({}, latest);
   }
   if (!current || current.startedAt === latest.startedAt) {
-    return { ...memory, current: latest };
+    return withRun(memory, latest);
   }
   // Fixing goes one restart at a time, so what the last run never got to stays on the list.
   const unchecked = previous ? gone(previous, current).filter(g => g.times === 0).map(g => g.finding) : [];
-  return { previous: { ...current, findings: [...current.findings, ...unchecked] }, current: latest };
+  return withRun({ ...memory, previous: { ...current, findings: [...current.findings, ...unchecked] } }, latest);
 }
 
 export interface Fix {

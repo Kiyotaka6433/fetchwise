@@ -65,9 +65,13 @@ Each N+1 is also logged once while the application runs, as soon as three calls 
 fetchwise.dashboard.enabled=true
 ```
 
-![The page after a fix in PetClinic: two places still run extra queries, two are clean since the restart, and two have not been used yet](docs/dashboard.png)
+![The page for Spring PetClinic with one fix tried: 39 of 51 unneeded queries are left](docs/dashboard.png)
 
-*Spring PetClinic after adding the first suggested `@EntityGraph` and restarting.*
+*Spring PetClinic with one of the six fixes tried.*
+
+Every line is a query. Wide towers ran many queries in all, tall ones many per request. Switch on "Try this
+fix" and its tower falls and the total goes down, so you can see which fix is worth doing first, before you
+change any code. Play a request to follow its queries one by one, now and with the fix.
 
 Fixing an N+1 means a restart, and a restart empties the report. The page remembers the last run in your
 browser and shows what became of each finding: no extra queries in so many requests, or not used yet, so an endpoint

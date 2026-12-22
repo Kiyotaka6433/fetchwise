@@ -3,9 +3,10 @@
 ## Unreleased
 
 - **A page that shows the report while the application runs.** Set `fetchwise.dashboard.enabled=true` and
-  open `/fetchwise/`. It lists the N+1 queries by endpoint with the fix for each, and after a restart it
-  shows which ones of the last run are gone and which endpoints have not been used yet. It is off by
-  default and only for Spring MVC applications.
+  open `/fetchwise/`. It draws every query, lists the N+1 queries by endpoint with the fix for each, and
+  shows how many queries would be left with the fixes you try. After a restart it shows which ones of the
+  last run are gone and which endpoints have not been used yet. It is off by default and only for Spring
+  MVC applications.
 
 ## 0.2.0, 22 December 2026
 
