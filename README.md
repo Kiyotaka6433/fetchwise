@@ -362,7 +362,8 @@ repository call ─► interceptor ─► real query ─► roots
   Values that fetchwise itself loaded are tracked per session and never count as evidence.
 - **Predictors.** `COUNTING` (per call site), `COUNTING_ENDPOINT` (per call site and endpoint), and
   `LEARNED` (online logistic regression over hashed request features, AdaGrad, starting from the
-  same prior). 5% of calls explore, without prefetching, so prefetched paths keep getting labels.
+  same prior). 5% of calls hold back one owner from
+  the prefetch and watch whether the app loads it, so prefetched paths keep getting labels for one query.
 
 The full design, with the reasoning behind each rule, is in [`docs/design.md`](docs/design.md).
 
@@ -461,7 +462,7 @@ version. The application needs Spring Data JPA with Hibernate already; without t
 | `fetchwise.enabled` | `true` | turn the starter off entirely |
 | `fetchwise.mode` | `COUNTING_ENDPOINT` | `OFF`, `OBSERVE`, `STATIC`, `COUNTING`, `COUNTING_ENDPOINT`, `LEARNED` |
 | `fetchwise.dashboard.enabled` | `false` | serve the page at `/fetchwise/` |
-| `fetchwise.exploration` | `0.05` | share of calls that never prefetch, so labels keep coming |
+| `fetchwise.exploration` | `0.05` | share of calls that hold back one owner to check that a prefetch is still needed |
 | `fetchwise.confidence` | `1.0` | standard errors subtracted from the use rate before deciding |
 | `fetchwise.min-observations` | `3` | labels needed before a path can be prefetched, or an N+1 logged in `OBSERVE` |
 | `fetchwise.max-depth` | `2` | association path depth considered |

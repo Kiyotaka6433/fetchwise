@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Checking whether a prefetch is still needed costs one query instead of the whole N+1.** Now and then
+  fetchwise has to find out if the application still reads what it loads ahead. It used to skip the
+  prefetch for that request, which brought all its extra queries back. Now it holds back a single owner
+  and watches that one.
+
 ## 0.3.0, 22 December 2026
 
 - **A page that shows the report while the application runs.** Set `fetchwise.dashboard.enabled=true` and
