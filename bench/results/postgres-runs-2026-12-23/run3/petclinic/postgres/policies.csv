@@ -1,0 +1,5 @@
+policy,statements_per_request,loads_per_request,p50_ms,p95_ms,p99_ms,mismatches_vs_lazy,non_2xx,fetchwise_errors,tracked_calls,prefetched_paths,prefetch_statements,explore_calls,labels,overhead_us_per_tracked_call
+BATCH16,3.729,17.963,11.929,22.524,27.319,5,0,0,0,0,0,0,0,0.00
+COUNTING_ENDPOINT_BATCH16,3.338,17.959,10.695,21.725,23.989,5,0,0,2114,771,795,112,3498,186.37
+LAZY,5.941,16.870,17.152,29.036,31.617,0,0,0,0,0,0,0,0,0.00
+COUNTING_ENDPOINT,3.369,17.580,10.456,21.074,24.277,1,0,0,2114,1732,1757,115,2273,173.35
