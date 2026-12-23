@@ -164,9 +164,23 @@ public final class RepositoryCallInterceptor {
                 if (owners.isEmpty() && lazyParent != null && path.parent().parent() == null) {
                     // The parent was left lazy, so this path has no owners yet. Prefetching the parent
                     // and this path in one query can still pay off, valued with the fan-out seen before.
-                    if (!explore && decideChain(context, rootName, path,
-                            path.parent().lazyLoads(lazyParent.owners()))) {
+                    if (decideChain(context, rootName, path, path.parent().lazyLoads(lazyParent.owners()))) {
                         long t = System.nanoTime();
+                        if (explore) {
+                            // The parent is loaded in full, so that one of the path's own owners can be held back.
+                            int statements = prefetcher.prefetch(em, path.parent(), roots);
+                            tracker.markPrefetched(em.unwrap(Session.class), path.parent(), roots);
+                            record.pending.removeIf(p -> p == lazyParent);
+                            leftLazy.remove(path.parent());
+                            List<Object> children = path.owners(roots);
+                            fanout.record(context, path.path(), path.lazyLoads(children));
+                            children.removeIf(path::isLoadedOn);
+                            statements += prefetchAllButOne(em, path, children, record);
+                            prefetchTime += System.nanoTime() - t;
+                            metrics.prefetchedPaths.incrementAndGet();
+                            metrics.prefetchStatements.addAndGet(statements);
+                            continue;
+                        }
                         int statements = prefetcher.prefetchChain(em, path, roots);
                         prefetchTime += System.nanoTime() - t;
                         Session session = em.unwrap(Session.class);
@@ -187,11 +201,16 @@ public final class RepositoryCallInterceptor {
                     log.trace("candidate {}.{} at {} [{}] owners={} pending={} lazyParent={}", rootName, path,
                             context.callSite(), context.endpoint(), owners.size(), pending.size(), lazyParent != null);
                 }
-                if (!explore && !pending.isEmpty() && decide(context, rootName, path, path.lazyLoads(pending))) {
+                if (!pending.isEmpty() && decide(context, rootName, path, path.lazyLoads(pending))) {
                     long t = System.nanoTime();
-                    int statements = prefetcher.prefetch(em, path, roots);
+                    int statements;
+                    if (explore) {
+                        statements = prefetchAllButOne(em, path, pending, record);
+                    } else {
+                        statements = prefetcher.prefetch(em, path, roots);
+                        tracker.markPrefetched(em.unwrap(Session.class), path, pending);
+                    }
                     prefetchTime += System.nanoTime() - t;
-                    tracker.markPrefetched(em.unwrap(Session.class), path, pending);
                     if (log.isDebugEnabled()) {
                         log.debug("prefetched {}.{} for {} owners at {} ({} statements)",
                                 rootName, path, pending.size(), context.callSite(), statements);
@@ -217,6 +236,31 @@ public final class RepositoryCallInterceptor {
             metrics.overheadNanos.addAndGet(System.nanoTime() - start - prefetchTime);
         }
         return result;
+    }
+
+    /**
+     * Prefetches a path for every owner but one, picked at random, and records that one as left lazy.
+     * Whether the application then loads it tells whether the path is still used, at the price of one
+     * query. Skipping the whole prefetch would tell the same and cost the N+1 all over again.
+     *
+     * <p>Owners that share a to-one target share its proxy, so they are held back together.
+     */
+    private int prefetchAllButOne(EntityManager em, AssociationPath path, List<Object> owners, CallRecord record) {
+        if (owners.isEmpty()) {
+            return 0;
+        }
+        Object one = owners.get((int) (nextDouble() * owners.size()));
+        Object target = path.isCollection() ? AssociationPath.UNREACHABLE : path.read(one);
+        List<Object> held = new ArrayList<>();
+        List<Object> rest = new ArrayList<>();
+        for (Object owner : owners) {
+            boolean shared = target != AssociationPath.UNREACHABLE && path.read(owner) == target;
+            (owner == one || shared ? held : rest).add(owner);
+        }
+        int statements = prefetcher.prefetchOwners(em, path, rest);
+        tracker.markPrefetched(em.unwrap(Session.class), path, rest);
+        record.pending.add(new Pending(path, held));
+        return statements;
     }
 
     /** In OBSERVE mode, reports the EAGER associations that the call loaded one piece at a time. */

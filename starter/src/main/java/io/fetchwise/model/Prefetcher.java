@@ -24,8 +24,13 @@ public final class Prefetcher {
 
     /** Prefetches {@code path} for the owners reachable from {@code roots}. Returns the statements run. */
     public int prefetch(EntityManager em, AssociationPath path, List<?> roots) {
+        return prefetchOwners(em, path, path.owners(roots));
+    }
+
+    /** Prefetches {@code path} for exactly these owners. Returns the statements run. */
+    public int prefetchOwners(EntityManager em, AssociationPath path, List<?> owners) {
         Set<Object> ids = new LinkedHashSet<>();
-        for (Object owner : path.owners(roots)) {
+        for (Object owner : owners) {
             if (!path.isLoadedOn(owner)) {
                 Object id = util.getIdentifier(owner);
                 if (id != null) {
