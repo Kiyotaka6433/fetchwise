@@ -125,9 +125,7 @@ public class FetchwiseAutoConfiguration {
         return new BeanPostProcessor() {
             @Override
             public Object postProcessBeforeInitialization(Object bean, String beanName) {
-                if (bean instanceof AbstractEntityManagerFactoryBean factory
-                        && Binder.get(environment).bind("fetchwise.mode", FetchwiseProperties.Mode.class)
-                                .orElse(null) == FetchwiseProperties.Mode.OBSERVE) {
+                if (bean instanceof AbstractEntityManagerFactoryBean factory && observes(environment)) {
                     factory.getJpaPropertyMap().putIfAbsent("hibernate.session.events.auto",
                             StatementCounter.class.getName());
                 }
@@ -137,15 +135,15 @@ public class FetchwiseAutoConfiguration {
     }
 
     /**
-     * With {@code fetchwise.prove=true}, gives the repositories an entity manager that can try an entity
-     * graph, and has Hibernate show each statement to {@link TrialInspector}.
+     * In OBSERVE mode, has Hibernate show each statement to {@link TrialInspector}. With
+     * {@code fetchwise.prove=true} it also gives the repositories an entity manager that can try an entity graph.
      */
     @Bean
     static BeanPostProcessor fetchwiseTrialHook(Environment environment) {
         return new BeanPostProcessor() {
             @Override
             public Object postProcessBeforeInitialization(Object bean, String beanName) {
-                if (bean instanceof AbstractEntityManagerFactoryBean factory && proves(environment)) {
+                if (bean instanceof AbstractEntityManagerFactoryBean factory && observes(environment)) {
                     factory.getJpaPropertyMap().compute(AvailableSettings.STATEMENT_INSPECTOR,
                             (name, own) -> new TrialInspector(inspector(own, factory.getBeanClassLoader())));
                 }
@@ -170,10 +168,13 @@ public class FetchwiseAutoConfiguration {
 
     /** Read from the environment, because the settings bean does not exist yet when this is needed. */
     static boolean proves(Environment environment) {
-        Binder binder = Binder.get(environment);
-        return binder.bind("fetchwise.prove", Boolean.class).orElse(false)
-                && binder.bind("fetchwise.mode", FetchwiseProperties.Mode.class).orElse(null)
-                        == FetchwiseProperties.Mode.OBSERVE;
+        return observes(environment)
+                && Binder.get(environment).bind("fetchwise.prove", Boolean.class).orElse(false);
+    }
+
+    private static boolean observes(Environment environment) {
+        return Binder.get(environment).bind("fetchwise.mode", FetchwiseProperties.Mode.class).orElse(null)
+                == FetchwiseProperties.Mode.OBSERVE;
     }
 
     /** In OBSERVE mode, logs the whole report when the application stops. */

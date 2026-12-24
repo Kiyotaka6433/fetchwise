@@ -97,9 +97,43 @@ public final class ContextResolver {
     }
 
     public Caller caller() {
-        List<String> frames = walker.walk(stream -> applicationFrames(stream, 3)
-                .map(f -> name(f) + (f.getLineNumber() > 0 ? ":" + f.getLineNumber() : ""))
-                .collect(Collectors.toList()));
+        return walker.walk(stream -> caller(applicationFrames(stream, 3)));
+    }
+
+    /**
+     * Who made the framework do what it is doing right now.
+     *
+     * @param handled   a class that takes care of its own calls
+     * @param framework is given the frames between here and the application, innermost first
+     * @return null if {@code handled} comes before any application code
+     */
+    public Caller callerUnless(Class<?> handled, Consumer<StackFrame> framework) {
+        List<StackFrame> frames = walker.walk(stack -> {
+            List<StackFrame> found = new ArrayList<>();
+            // The innermost frames are fetchwise's own: it is being told about the statement.
+            var all = stack.limit(MAX_FRAMES).dropWhile(f -> isOwn(f.getClassName())).iterator();
+            while (all.hasNext() && found.size() < 3) {
+                StackFrame frame = all.next();
+                if (isBoundary(frame.getClassName())) {
+                    break;
+                }
+                if (isApplication(frame.getClassName())) {
+                    found.add(frame);
+                } else if (found.isEmpty()) {
+                    if (frame.getClassName().equals(handled.getName())) {
+                        return null;
+                    }
+                    framework.accept(frame);
+                }
+            }
+            return found;
+        });
+        return frames == null ? null : caller(frames.stream());
+    }
+
+    private static Caller caller(Stream<StackFrame> stack) {
+        List<String> frames = stack.map(f -> name(f) + (f.getLineNumber() > 0 ? ":" + f.getLineNumber() : ""))
+                .collect(Collectors.toList());
         return WEB ? new Caller(frames, WebFeatures.addTo(new ArrayList<>()), WebFeatures.currentRequest())
                 : new Caller(frames, "none", null);
     }
@@ -141,12 +175,16 @@ public final class ContextResolver {
         return false;
     }
 
+    private static boolean isOwn(String className) {
+        int dot = className.lastIndexOf('.');
+        return dot > 0 && OWN_PACKAGES.contains(className.substring(0, dot));
+    }
+
     boolean isApplication(String className) {
         if (className.contains("$$") || className.contains("$Proxy")) {
             return false;
         }
-        int dot = className.lastIndexOf('.');
-        if (dot > 0 && OWN_PACKAGES.contains(className.substring(0, dot))) {
+        if (isOwn(className)) {
             return false;
         }
         if (applicationPrefixes.length > 0) {

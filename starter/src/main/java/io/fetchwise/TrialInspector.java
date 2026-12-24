@@ -1,6 +1,7 @@
 package io.fetchwise;
 
 import java.util.Locale;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import org.hibernate.resource.jdbc.spi.StatementInspector;
 
@@ -8,6 +9,7 @@ import org.hibernate.resource.jdbc.spi.StatementInspector;
  * Sees every statement before Hibernate runs it. It counts those of a {@link Trial} and refuses the ones
  * that write, because a replay may only read. It remembers that a normal request wrote, so that this
  * request is never replayed. Statements that don't go through Hibernate are not seen.
+ * It also passes the reading ones on to {@link RepeatedQueries}.
  */
 final class TrialInspector implements StatementInspector {
 
@@ -16,6 +18,17 @@ final class TrialInspector implements StatementInspector {
 
     /** The application's own inspector, or null. */
     private final transient StatementInspector own;
+
+    /** Is given each statement that reads, outside a trial. */
+    private transient volatile Consumer<String> reads = sql -> { };
+
+    /** Is given the trial before each of its statements. Its session may never see a repository call. */
+    private transient volatile Consumer<Trial> trials = trial -> { };
+
+    void listen(Consumer<String> readListener, Consumer<Trial> trialListener) {
+        reads = readListener;
+        trials = trialListener;
+    }
 
     TrialInspector(StatementInspector own) {
         this.own = own;
@@ -30,11 +43,15 @@ final class TrialInspector implements StatementInspector {
                 throw new IllegalStateException("fetchwise replays only read; refused: " + firstWord(sql));
             }
             trial.statements++;
+            trials.accept(trial);
         } else {
             Watch watch = Watch.current();
             if (watch != null) {
                 watch.statements++;
                 watch.wrote |= writes(sql);
+            }
+            if (!writes(sql)) {
+                reads.accept(sql);
             }
         }
         return own == null ? sql : own.inspect(sql);

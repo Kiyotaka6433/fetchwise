@@ -121,12 +121,17 @@ final class Trial {
         GRAPH.remove();
     }
 
-    /** Runs one repository call with the fixes that concern it. */
-    Object call(Class<?> repository, MethodInvocation invocation, EntityManager em) throws Throwable {
-        String name = repository.getSimpleName() + "." + invocation.getMethod().getName();
+    /** @param em the entity manager of the current transaction or request, or null */
+    void useBatchSize(EntityManager em) {
         if (batchSize > 0 && em != null) {
             em.unwrap(Session.class).setFetchBatchSize(batchSize);
         }
+    }
+
+    /** Runs one repository call with the fixes that concern it. */
+    Object call(Class<?> repository, MethodInvocation invocation, EntityManager em) throws Throwable {
+        String name = repository.getSimpleName() + "." + invocation.getMethod().getName();
+        useBatchSize(em);
         if (!once.contains(name)) {
             return proceed(name, invocation);
         }

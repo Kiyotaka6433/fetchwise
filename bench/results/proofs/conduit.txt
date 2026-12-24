@@ -1,0 +1,38 @@
+Fixes tried on real requests:
+GET /articles/feed?limit,offset, replayed: 23 queries as it is
+    best  5 queries    spring.jpa.properties.hibernate.default_batch_fetch_size=16 (same response)
+    no    3 queries    @EntityGraph(attributePaths = {"author", "contents.tags"}) on ArticleRepository.findAllByUserFavoritedContains and spring.jpa.properties.hibernate.default_batch_fetch_size=16 (changes the response)
+    no    5 queries    @EntityGraph(attributePaths = {"author", "contents.tags"}) on ArticleRepository.findAllByUserFavoritedContains (changes the response)
+GET /articles/{slug}/comments, replayed: 17 queries as it is
+    best  4 queries    @EntityGraph(attributePaths = "comments.author") on ArticleRepository.findFirstByContentsTitleSlug (same response)
+    no    4 queries    @EntityGraph(attributePaths = "comments.author") on ArticleRepository.findFirstByContentsTitleSlug and spring.jpa.properties.hibernate.default_batch_fetch_size=16 (loads 63 entities where the request needs 33)
+    no    5 queries    spring.jpa.properties.hibernate.default_batch_fetch_size=16 (loads 63 entities where the request needs 33)
+    careful: GET /articles/{slug} calls ArticleRepository.findFirstByContentsTitleSlug too and doesn't read Article.comments.author; give it a method of its own
+GET /articles?author,limit,offset, replayed: 12 queries as it is
+    best  3 queries    @EntityGraph(attributePaths = "contents.tags") on ArticleRepository.findAllByAuthorProfileUserName and spring.jpa.properties.hibernate.default_batch_fetch_size=16 (same response)
+          4 queries    spring.jpa.properties.hibernate.default_batch_fetch_size=16 (same response)
+          7 queries    @EntityGraph(attributePaths = "contents.tags") on ArticleRepository.findAllByAuthorProfileUserName (same response)
+GET /articles?favorited,limit,offset, replayed: 43 queries as it is
+    best  7 queries    spring.jpa.properties.hibernate.default_batch_fetch_size=16 (same response)
+    no    3 queries    @EntityGraph(attributePaths = {"author", "contents.tags"}) on ArticleRepository.findAllByUserFavoritedContains and spring.jpa.properties.hibernate.default_batch_fetch_size=16 (changes the response)
+    no    9 queries    @EntityGraph(attributePaths = {"author", "contents.tags"}) on ArticleRepository.findAllByUserFavoritedContains (changes the response)
+GET /articles?limit,offset, replayed: 42 queries as it is
+    best  6 queries    spring.jpa.properties.hibernate.default_batch_fetch_size=16 (same response)
+    no    2 queries    @EntityGraph(attributePaths = {"author", "contents.tags"}) on ArticleRepository.findAll and spring.jpa.properties.hibernate.default_batch_fetch_size=16 (changes the response)
+    no    8 queries    @EntityGraph(attributePaths = {"author", "contents.tags"}) on ArticleRepository.findAll (changes the response)
+GET /articles?limit,offset,tag, replayed: 45 queries as it is
+    best  7 queries    spring.jpa.properties.hibernate.default_batch_fetch_size=16 (same response)
+    no    3 queries    @EntityGraph(attributePaths = {"author", "contents.tags"}) on ArticleRepository.findAllByContentsTagsContains and spring.jpa.properties.hibernate.default_batch_fetch_size=16 (changes the response)
+    no    10 queries   @EntityGraph(attributePaths = {"author", "contents.tags"}) on ArticleRepository.findAllByContentsTagsContains (changes the response)
+
+statements, conduit                             unchanged              batch size 16
+                                      replayed       real        replayed       real
+GET /articles?favorited,limit,offset          43         43               7          7
+GET /articles?author,limit,offset           12         12               4          4
+GET /articles?limit,offset                  42         42               6          6
+GET /articles/{slug}/comments                8          8               5          5
+GET /articles?limit,offset,tag              45         45               7          7
+GET /articles/{slug}/comments                8          8               3          3
+GET /articles/{slug}/comments               17         17               5          5
+GET /articles/feed?limit,offset             23         23               5          5
+16 of 16 replayed counts are what the real application runs

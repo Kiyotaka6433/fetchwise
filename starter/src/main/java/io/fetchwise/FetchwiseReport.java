@@ -66,8 +66,12 @@ public final class FetchwiseReport {
         }
     }
 
-    /** A line of the application that calls a repository method. */
-    record RepeatKey(String repositoryMethod, String calledFrom, String endpoint) {
+    /** A line of the application that calls a repository method, or runs SQL without one: then {@code direct} says how. */
+    record RepeatKey(String repositoryMethod, String calledFrom, String endpoint, DirectQuery direct) {
+
+        RepeatKey(String repositoryMethod, String calledFrom, String endpoint) {
+            this(repositoryMethod, calledFrom, endpoint, null);
+        }
     }
 
     private static final class Stats {
@@ -140,7 +144,9 @@ public final class FetchwiseReport {
         /** The same line runs a repository method again and again with the same arguments. */
         SAME_QUERY,
         /** The same line runs a repository method once for each of several values. */
-        QUERY_PER_VALUE
+        QUERY_PER_VALUE,
+        /** The same line causes the same SQL again and again without a repository. */
+        REPEATED_SQL
     }
 
     /**
@@ -172,6 +178,8 @@ public final class FetchwiseReport {
                         "loads %s, mapped EAGER, one piece at a time during the call: %.1f extra queries per call"
                                 + " (%d of %d calls)", association, each, affectedCalls, calls);
                 case SAME_QUERY -> String.format(Locale.ROOT, "runs the same query %.1f times per %s (%d of %d %ss)",
+                        each, unit, affectedCalls, calls, unit);
+                case REPEATED_SQL -> String.format(Locale.ROOT, "runs the same SQL %.1f times per %s (%d of %d %ss)",
                         each, unit, affectedCalls, calls, unit);
                 case QUERY_PER_VALUE -> String.format(Locale.ROOT, "runs one query per value: %.1f per %s (%d of %d %ss)",
                         each, unit, affectedCalls, calls, unit);
@@ -273,7 +281,7 @@ public final class FetchwiseReport {
     }
 
     private static Finding finding(RepeatKey key, Stats s) {
-        return new Finding(s.varied ? Kind.QUERY_PER_VALUE : Kind.SAME_QUERY, key.repositoryMethod(), withoutLambda(key.calledFrom()),
+        return new Finding(key.direct() != null ? Kind.REPEATED_SQL : s.varied ? Kind.QUERY_PER_VALUE : Kind.SAME_QUERY, key.repositoryMethod(), withoutLambda(key.calledFrom()),
                 readable(key.endpoint()), null, s.calls, s.used, s.queries, s.avoidable, suggestion(key, s.varied));
     }
 
@@ -323,6 +331,9 @@ public final class FetchwiseReport {
     }
 
     private static String suggestion(RepeatKey key, boolean varied) {
+        if (key.direct() != null) {
+            return key.direct().advice(varied);
+        }
         if (!varied) {
             return "run it once and pass the result on, or cache it with @Cacheable";
         }

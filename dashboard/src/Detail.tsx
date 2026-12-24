@@ -1,6 +1,8 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
+import { Code } from './Code';
+import { Measured } from './Measured';
 import { Replay } from './Replay';
-import { fixOf, type Finding } from './report';
+import { fixOf, type Finding, type Proof } from './report';
 import { count, nameOf, number, place, unitOf } from './text';
 
 interface Props {
@@ -12,16 +14,19 @@ interface Props {
   leaves: string;
   /** Other findings that this fix helps too. */
   covers: Finding[];
+  proof: Proof | undefined;
 }
 
-export function Detail({ finding: f, tried, playAtOnce, onTry, leaves, covers }: Props) {
+export function Detail({ finding: f, tried, playAtOnce, onTry, leaves, covers, proof }: Props) {
   const fix = fixOf(f.suggestion);
   return (
     <article aria-label={nameOf(f)}>
       <h2>{sentence(f)}</h2>
       <Replay finding={f} playAtOnce={playAtOnce} />
 
-      <h3>Fix</h3>
+      {proof ? <Measured proof={proof} /> : null}
+
+      <h3>{proof ? 'Advice from the pattern alone' : 'Fix'}</h3>
       <p>{fix.text}</p>
       {fix.code ? <Code text={fix.code} /> : null}
       <label className="try">
@@ -58,29 +63,9 @@ function sentence(f: Finding): ReactNode {
       return <><code>{f.association}</code> is EAGER and loaded one piece at a time</>;
     case 'SAME_QUERY':
       return <><code>{f.repositoryMethod}</code> runs again and again with the same values</>;
+    case 'REPEATED_SQL':
+      return <><code>{f.repositoryMethod}</code> runs the same SQL again and again</>;
     case 'QUERY_PER_VALUE':
       return <><code>{f.repositoryMethod}</code> runs once for each value</>;
   }
-}
-
-function Code({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (copied) {
-      const timer = setTimeout(() => setCopied(false), 1500);
-      return () => clearTimeout(timer);
-    }
-  }, [copied]);
-  const copy = () => navigator.clipboard.writeText(text).then(() => setCopied(true), () => {
-    // Not allowed to use the clipboard. The text can still be selected.
-  });
-  return (
-    <div className="code">
-      <code>{text}</code>
-      {/* Browsers have no clipboard outside localhost and https. */}
-      {navigator.clipboard ? (
-        <button type="button" onClick={copy}><span aria-live="polite">{copied ? 'Copied' : 'Copy'}</span></button>
-      ) : null}
-    </div>
-  );
 }

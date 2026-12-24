@@ -92,6 +92,12 @@ public final class EagerFixture {
         }
 
         @Transactional(readOnly = true)
+        public int petCountWithoutARepository() {
+            return em.createQuery("select o from Owner o", Owner.class).getResultList().stream()
+                    .mapToInt(o -> o.pets.size()).sum();
+        }
+
+        @Transactional(readOnly = true)
         public int petCount() {
             return owners.findAll().stream().mapToInt(o -> o.pets.size()).sum();
         }

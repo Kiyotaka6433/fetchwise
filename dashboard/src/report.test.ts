@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { byEndpoint, comparable, fixOf, gone, idOf, remember, type Finding, type Report } from './report';
+import { byEndpoint, comparable, fixOf, gone, idOf, proofFor, remember, verdictOf, type Finding, type Proof, type Report } from './report';
 
 const pets: Finding = {
   kind: 'EAGER_ASSOCIATION', repositoryMethod: 'OwnerRepository.findAll', calledFrom: 'OwnerController.list',
@@ -17,6 +17,29 @@ describe('byEndpoint', () => {
   test('puts the endpoint with the most avoidable queries first', () => {
     const groups = byEndpoint([loop, pets, { ...pets, association: 'Pet.type', avoidableQueries: 20 }]);
     expect(groups.map(g => [g.endpoint, g.avoidable])).toEqual([['GET /owners', 38], ['GET /visits', 30]]);
+  });
+});
+
+describe('proofs', () => {
+  const batch = { changes: ['spring.jpa.properties.hibernate.default_batch_fetch_size=16'], queries: 3, best: true, rejected: null };
+  const lost = { changes: ['@EntityGraph(attributePaths = "pets") on OwnerRepository.findAll'], queries: 2, best: false, rejected: 'changes the response' };
+  const proof: Proof = {
+    endpoint: 'GET /owners', queries: 7, attempts: [batch, lost], notTried: [], careful: [], responseVaries: false, problem: null,
+  };
+  test('belong to the findings of their endpoint', () => {
+    expect(proofFor({ ...report(1, [pets]), proofs: [proof] }, pets)).toBe(proof);
+    expect(proofFor({ ...report(1, [loop]), proofs: [proof] }, loop)).toBeUndefined();
+  });
+  test('are missing in a report of an older version', () => {
+    expect(proofFor(report(1, [pets]), pets)).toBeUndefined();
+  });
+  test('say what was seen, and nothing more', () => {
+    expect(verdictOf(batch, proof)).toBe('Same response');
+    expect(verdictOf(lost, proof)).toBe('Changes the response');
+    expect(verdictOf(batch, { ...proof, responseVaries: true })).toBe('Response not compared');
+  });
+  test('name a setting as something to copy', () => {
+    expect(fixOf(batch.changes[0]!)).toEqual({ code: batch.changes[0], text: 'Add this setting' });
   });
 });
 

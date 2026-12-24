@@ -54,6 +54,13 @@ class ProofTest {
         @GetMapping("/books") String books() { return "" + library.bookCounts(); }
         @PostMapping("/books") String booksByPost() { return "" + library.bookCounts(); }
         @GetMapping("/names") String names() { return "" + library.names(); }
+        @GetMapping("/queried") String queried() {
+            return "" + loops.booksOfQueriedAuthors();
+        }
+        @GetMapping("/found") String found() {
+            loops.findEachPublisher();
+            return "done";
+        }
         @GetMapping("/plays") String plays() {
             return new org.springframework.transaction.support.TransactionTemplate(transactions).execute(tx ->
                     plays.findAllByOrderById(org.springframework.data.domain.Pageable.ofSize(4)).stream()
@@ -179,6 +186,21 @@ class ProofTest {
             assertThat(f.association()).isEqualTo("Play.cast.sponsors");
             assertThat(f.suggestion()).contains("default_batch_fetch_size").doesNotContain("@EntityGraph");
         });
+    }
+
+    @Test
+    void lazyLoadsWithoutARepositoryAreTriedWithABatchSize() throws Exception {
+        Proof proof = proofOf("/queried");
+        assertThat(proof.best().changes()).singleElement().asString().contains("default_batch_fetch_size");
+        assertThat(proof.best().run().statements()).isLessThan(proof.asItIs().statements());
+        assertThat(proof.notTried()).isEmpty();
+    }
+
+    @Test
+    void aLoopOfFindsIsNamedAsNotTried() throws Exception {
+        Proof proof = proofOf("/found");
+        assertThat(proof.attempts()).isEmpty();
+        assertThat(proof.notTried()).singleElement().asString().contains("EntityManager query on");
     }
 
     @Test

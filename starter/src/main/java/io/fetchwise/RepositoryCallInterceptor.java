@@ -26,6 +26,7 @@ import org.aopalliance.intercept.MethodInterceptor;
 import org.aopalliance.intercept.MethodInvocation;
 import org.hibernate.Hibernate;
 import org.hibernate.Session;
+import org.hibernate.engine.spi.SessionFactoryImplementor;
 import org.hibernate.proxy.HibernateProxy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -74,6 +75,13 @@ public final class RepositoryCallInterceptor {
         int announceAt = observe ? properties.getMinObservations() : 0;
         this.tracker = new SessionTracker(predictor, metrics, fanout, report, rule.lazyBatchSize(), announceAt);
         this.repeated = observe ? new RepeatedQueries(resolver, report, metrics, announceAt) : null;
+        if (observe && emf.unwrap(SessionFactoryImplementor.class).getSessionFactoryOptions()
+                .getStatementInspector() instanceof TrialInspector inspector) {
+            inspector.listen(sql -> {
+                EntityManager em = boundEntityManager();
+                repeated.statement(em == null ? null : em.unwrap(Session.class), sql);
+            }, trial -> trial.useBatchSize(boundEntityManager()));
+        }
         this.eager = observe ? new EagerLoads(model, resolver, report, rule.lazyBatchSize(), announceAt) : null;
         this.staticPaths = Set.copyOf(properties.getStaticPaths());
         this.seeded = properties.getSeed() != 0 ? new Random(properties.getSeed()) : null;

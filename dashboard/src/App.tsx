@@ -3,7 +3,7 @@ import { Detail } from './Detail';
 import { List, Toolbar } from './Finder';
 import { useCount } from './hooks';
 import { LastRun } from './LastRun';
-import { comparable, idOf, type Finding, type Report } from './report';
+import { comparable, idOf, proofFor, type Finding, type Report } from './report';
 import { Skyline } from './Skyline';
 import { count, number, timeOf } from './text';
 import { useReport } from './useReport';
@@ -131,7 +131,7 @@ function Findings({ current, online }: { current: Report; online: boolean | null
             />
             <Detail
               key={selectedId} finding={selected} tried={tried.has(changeOf(selected))} playAtOnce={selectedId === chosen}
-              covers={covers}
+              covers={covers} proof={proofFor(current, selected)}
               onTry={() => toggle(changeOf(selected))} leaves={`${number(withThis)} of ${number(total)}`}
             />
           </div>

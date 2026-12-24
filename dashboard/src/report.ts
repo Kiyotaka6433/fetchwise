@@ -1,4 +1,4 @@
-export type Kind = 'LAZY_ASSOCIATION' | 'EAGER_ASSOCIATION' | 'SAME_QUERY' | 'QUERY_PER_VALUE';
+export type Kind = 'LAZY_ASSOCIATION' | 'EAGER_ASSOCIATION' | 'SAME_QUERY' | 'QUERY_PER_VALUE' | 'REPEATED_SQL';
 
 export interface Finding {
   kind: Kind;
@@ -13,6 +13,25 @@ export interface Finding {
   suggestion: string;
 }
 
+/** What one request did with these changes switched on. */
+export interface Attempt {
+  changes: string[];
+  queries: number | null;
+  best: boolean;
+  rejected: string | null;
+}
+
+/** One request, replayed as it is and with each fix. */
+export interface Proof {
+  endpoint: string;
+  queries: number | null;
+  attempts: Attempt[];
+  notTried: string[];
+  careful: string[];
+  responseVaries: boolean;
+  problem: string | null;
+}
+
 export interface Report {
   /** Its base package. Applications on one address share this page's storage. */
   application: string;
@@ -22,6 +41,19 @@ export interface Report {
   findings: Finding[];
   /** What ran at all, with or without a finding. */
   seen: { endpoint: string; calledFrom: string; times: number }[];
+  /** Missing in reports saved by a page of version 0.3. */
+  proofs?: Proof[];
+}
+
+export const proofFor = (report: Report, f: Finding) => report.proofs?.find(p => p.endpoint === f.endpoint);
+
+const upperFirst = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+export function verdictOf(attempt: Attempt, proof: Proof): string {
+  if (attempt.rejected !== null) {
+    return upperFirst(attempt.rejected);
+  }
+  return proof.responseVaries ? 'Response not compared' : 'Same response';
 }
 
 export interface Group {
@@ -123,5 +155,8 @@ export function fixOf(suggestion: string): Fix {
   if (batch) {
     return { code: `${batch[1]}=16`, text: `Add this setting ${batch[2]}`.trim() };
   }
-  return { code: null, text: suggestion.charAt(0).toUpperCase() + suggestion.slice(1) };
+  if (/^spring\.\S+=\S+$/.test(suggestion)) {
+    return { code: suggestion, text: 'Add this setting' };
+  }
+  return { code: null, text: upperFirst(suggestion) };
 }

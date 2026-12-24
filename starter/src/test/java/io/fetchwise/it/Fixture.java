@@ -137,6 +137,50 @@ public final class Fixture {
             return em.createQuery("select p.id from Publisher p order by p.id", Long.class).getResultList();
         }
 
+        /** Loops that never touch a repository. */
+        @Transactional(readOnly = true)
+        public void nameOfEachPublisher() {
+            for (Long id : ids()) {
+                em.createQuery("select p.name from Publisher p where p.id = :id", String.class)
+                        .setParameter("id", id).getSingleResult();
+            }
+        }
+
+        @Transactional(readOnly = true)
+        public void findEachPublisher() {
+            for (Long id : ids()) {
+                em.find(Publisher.class, id);
+            }
+        }
+
+        @Transactional(readOnly = true)
+        public void countAgainAndAgain() {
+            for (int i = 0; i < 4; i++) {
+                em.createQuery("select count(p) from Publisher p", Long.class).getSingleResult();
+            }
+        }
+
+        @Transactional(readOnly = true)
+        public int booksOfQueriedAuthors() {
+            return em.createQuery("select a from Author a", Author.class).getResultList().stream()
+                    .mapToInt(a -> a.getBooks().size()).sum();
+        }
+
+        @Transactional(readOnly = true)
+        public void queriedPageByPage() {
+            for (int page = 0; page < 5; page++) {
+                em.createQuery("select p from Publisher p order by p.id", Publisher.class)
+                        .setFirstResult(page).setMaxResults(1).getResultList();
+            }
+        }
+
+        @Transactional
+        public void persistFive() {
+            for (int i = 0; i < 5; i++) {
+                em.persist(new Play());
+            }
+        }
+
         @Transactional(readOnly = true)
         public void sameQuery(int times) {
             for (int i = 0; i < times; i++) {

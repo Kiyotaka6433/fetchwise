@@ -46,6 +46,17 @@ class EagerReportTest {
     }
 
     @Test
+    void anEagerListOfAQueryWithoutARepositoryIsReported() {
+        clinic.petCountWithoutARepository();
+        assertThat(report.findings()).singleElement().satisfies(f -> {
+            assertThat(f.kind()).isEqualTo(Kind.REPEATED_SQL);
+            assertThat(f.repositoryMethod()).startsWith("EAGER loading of ");
+            assertThat(f.calledFrom()).startsWith("EagerFixture$Clinic.petCountWithoutARepository:");
+            assertThat(f.extraQueries()).isEqualTo(10);
+        });
+    }
+
+    @Test
     void anEagerListLoadedOnePieceAtATimeIsReported() {
         long ran = 0;
         for (int i = 0; i < 4; i++) {

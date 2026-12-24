@@ -130,6 +130,12 @@ article h3 { margin: 28px 0 4px; font-size: 16px; font-weight: 700; }
 .code code { font-size: 14px; }
 .code button { flex: none; min-width: 76px; min-height: 44px; font-weight: 600; background: var(--card); border: 1px solid var(--edge); border-radius: 5px; }
 .code button:hover { background: var(--chosen); }
+.change { margin-top: 10px; }
+details { margin-top: 12px; }
+summary { min-height: 44px; padding: 10px 0; color: var(--soft); cursor: pointer; }
+.attempts li { display: grid; grid-template-columns: 6.5em minmax(0, 1fr); gap: 0 12px; padding: 10px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.attempts .verdict { grid-column: 2; color: var(--soft); }
+.attempts .rejected b, .attempts .rejected code { color: var(--soft); }
 .try { display: flex; align-items: center; gap: 12px; min-height: 44px; margin-top: 8px; cursor: pointer; }
 .try input { appearance: none; flex: none; position: relative; width: 44px; height: 26px; margin: 0; background: var(--edge); border-radius: 13px; cursor: pointer; transition: background 0.2s; }
 .try input::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; background: var(--page); border-radius: 50%; transition: transform 0.2s; }

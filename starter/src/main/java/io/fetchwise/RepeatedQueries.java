@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Pattern;
 import org.aopalliance.intercept.MethodInvocation;
 import org.hibernate.Session;
 import org.hibernate.SessionEventListener;
@@ -29,6 +30,9 @@ import org.springframework.data.jpa.repository.Modifying;
  * Finds the N+1 that no association shows: a line of the application that calls a repository method
  * again and again in one transaction or request. Used in OBSERVE mode only.
  *
+ * <p>SQL that the application runs without a repository is counted by its text, since there is no method
+ * and no argument to go by.
+ *
  * <p>Only calls that ran SQL count, so a {@code findById} answered by the persistence context, or a
  * query answered by a cache, is not a repeat. Calls are counted per HTTP request when there is one,
  * over all its sessions, and per Hibernate session otherwise. A call with neither has nothing to be
@@ -41,6 +45,8 @@ final class RepeatedQueries {
     /** Fewer calls than this from one line are not called a loop. */
     static final int REPEATS = 3;
 
+    /** Reading one result page by page is not a loop to fix, and a statement's values are not known here. */
+    private static final Pattern OFFSET = Pattern.compile("\\boffset\\b", Pattern.CASE_INSENSITIVE);
     private static final String REQUEST_ATTRIBUTE = RepeatedQueries.class.getName();
     private static final List<String> WRITES =
             List.of("save", "delete", "remove", "insert", "update", "merge", "persist", "flush");
@@ -67,6 +73,10 @@ final class RepeatedQueries {
         if (method.isDefault() || writes(method)) {
             return null;
         }
+        return opened(session);
+    }
+
+    private Open opened(Session session) {
         Open state;
         boolean first;
         synchronized (open) {
@@ -110,18 +120,53 @@ final class RepeatedQueries {
      * @param session from {@link #before}, or null if no session was open around the call
      */
     void add(Open session, Class<?> repository, Method method, Object[] arguments) {
-        Group group = resolver.perRequest(REQUEST_ATTRIBUTE, () -> {
+        Group group = requestGroup();
+        if (group == null && session != null) {
+            group = session.group;
+        }
+        if (group != null) {
+            group.add(resolver.caller(), repository, method, arguments);
+        }
+    }
+
+    /** The calls of the current request, or null outside one. */
+    private Group requestGroup() {
+        return resolver.perRequest(REQUEST_ATTRIBUTE, () -> {
             openRequests.incrementAndGet();
             return new Group();
         }, g -> {
             openRequests.decrementAndGet();
             g.report();
         });
-        if (group == null && session != null) {
-            group = session.group;
-        }
-        if (group != null) {
-            group.add(resolver.caller(), repository, method, arguments);
+    }
+
+    /**
+     * Call before Hibernate runs a statement that reads. Does nothing if a repository method runs it.
+     *
+     * @param bound the session of the current transaction, or null
+     */
+    void statement(Session bound, String sql) {
+        long start = System.nanoTime();
+        try {
+            DirectQuery.Reason reason = new DirectQuery.Reason();
+            Caller caller = resolver.callerUnless(RepositoryCallInterceptor.class, reason::look);
+            DirectQuery kind = reason.kind();
+            if (caller == null || kind == null || kind == DirectQuery.QUERY && caller.frames().isEmpty()
+                    || OFFSET.matcher(sql).find()) {
+                return;
+            }
+            Group group = requestGroup();
+            if (group == null && bound != null) {
+                group = opened(bound).group;
+            }
+            if (group != null) {
+                group.add(caller, kind, sql);
+            }
+        } catch (RuntimeException e) {
+            metrics.errors.incrementAndGet();
+            log.warn("fetchwise could not watch a statement for repeated queries", e);
+        } finally {
+            metrics.overheadNanos.addAndGet(System.nanoTime() - start);
         }
     }
 
@@ -145,6 +190,10 @@ final class RepeatedQueries {
     private record Request(Object attributes) {
         @Override public boolean equals(Object o) { return o instanceof Request r && r.attributes == attributes; }
         @Override public int hashCode() { return System.identityHashCode(attributes); }
+    }
+
+    /** One line of the application causing one statement without a repository, in one request. */
+    private record DirectSite(DirectQuery kind, String sql, String frame, String endpoint, Request request) {
     }
 
     private static final class Calls {
@@ -226,6 +275,8 @@ final class RepeatedQueries {
     /** The calls of one request, or of one session outside a request. Several threads may serve a request. */
     private final class Group {
         private final Map<Site, Calls> calls = new HashMap<>();
+        /** How often each statement ran, per chain of callers. */
+        private final Map<DirectSite, Map<List<String>, Integer>> direct = new HashMap<>();
 
         synchronized void add(Caller caller, Class<?> repository, Method method, Object[] arguments) {
             List<String> frames = caller.frames();
@@ -235,16 +286,34 @@ final class RepeatedQueries {
             calls.computeIfAbsent(site, s -> new Calls(arguments.clone())).add(arguments, frames);
         }
 
+        synchronized void add(Caller caller, DirectQuery kind, String sql) {
+            List<String> frames = caller.frames();
+            direct.computeIfAbsent(new DirectSite(kind, sql, frames.isEmpty() ? "?" : frames.get(0), caller.endpoint(),
+                    new Request(caller.request())), s -> new HashMap<>()).merge(frames, 1, Integer::sum);
+        }
+
+        private void reportDirect(DirectSite site, Map<List<String>, Integer> byCallers) {
+            // Entities that came from a repository have their lazy loads reported by association.
+            if (site.kind() == DirectQuery.LAZY && !calls.isEmpty()) {
+                return;
+            }
+            int loop = byCallers.values().stream().filter(n -> n >= REPEATS).mapToInt(n -> n).sum();
+            announce(report.addRepeats(new FetchwiseReport.RepeatKey(site.kind().describe(site.sql()), site.frame(),
+                    site.endpoint(), site.kind()), loop, site.sql().contains("?"), announceAt));
+        }
+
+        private void announce(Finding found) {
+            if (found != null) {
+                log.info("N+1 queries: {}", found);
+            }
+        }
+
         synchronized void report() {
             long start = System.nanoTime();
             try {
-                calls.forEach((site, c) -> {
-                    Finding found = report.addRepeats(new FetchwiseReport.RepeatKey(site.repositoryMethod(),
-                            site.frame(), site.endpoint()), c.repeated(), c.valuesDiffer, announceAt);
-                    if (found != null) {
-                        log.info("N+1 queries: {}", found);
-                    }
-                });
+                calls.forEach((site, c) -> announce(report.addRepeats(new FetchwiseReport.RepeatKey(
+                        site.repositoryMethod(), site.frame(), site.endpoint()), c.repeated(), c.valuesDiffer, announceAt)));
+                direct.forEach(this::reportDirect);
             } catch (RuntimeException e) {
                 metrics.errors.incrementAndGet();
                 log.warn("fetchwise could not report repeated queries", e);

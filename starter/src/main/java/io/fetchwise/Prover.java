@@ -168,8 +168,10 @@ final class Prover {
 
     private Proof replay(Sample sample, Watch watch) {
         String endpoint = FetchwiseReport.readable(watch.endpoint());
-        List<String> notTried = watch.repeats.entrySet().stream().filter(Map.Entry::getValue)
-                .map(e -> e.getKey().repositoryMethod() + " runs once per value; that needs a different query")
+        List<String> notTried = watch.repeats.entrySet().stream()
+                .filter(e -> e.getKey().direct() == null ? e.getValue() : e.getKey().direct() == DirectQuery.QUERY)
+                .map(e -> e.getKey().repositoryMethod() + (e.getValue()
+                        ? " runs once per value; that needs a different query" : " needs a change in the code around it"))
                 .distinct().toList();
         List<List<Change>> plans = plans(watch);
         if (plans.isEmpty()) {
@@ -309,11 +311,12 @@ final class Prover {
 
     /** What to try: the graphs, a batch size, and both. A query to run once belongs to each of them. */
     private List<List<Change>> plans(Watch watch) {
-        List<Change> once = watch.repeats.entrySet().stream().filter(e -> !e.getValue())
+        List<Change> once = watch.repeats.entrySet().stream().filter(e -> !e.getValue() && e.getKey().direct() == null)
                 .map(e -> e.getKey().repositoryMethod()).distinct()
                 .map(m -> new Change("run " + m + " once and pass the result on", m, null, 0)).toList();
         List<Change> graphs = graphs(watch);
-        List<Change> batch = watch.associations.isEmpty() || lazyBatchSize > 1 ? List.of()
+        List<Change> batch = watch.associations.isEmpty() && watch.repeats.keySet().stream()
+                .noneMatch(k -> k.direct() != null && k.direct() != DirectQuery.QUERY) || lazyBatchSize > 1 ? List.of()
                 : List.of(new Change("spring.jpa.properties.hibernate.default_batch_fetch_size=" + BATCH, null, null, BATCH));
         List<List<Change>> plans = new ArrayList<>();
         for (List<Change> plan : List.of(graphs, batch, joined(graphs, batch))) {
