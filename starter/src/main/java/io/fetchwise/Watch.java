@@ -15,6 +15,8 @@ final class Watch {
     /** Whether the arguments differed, per line that repeats a query. */
     final Map<RepeatKey, Boolean> repeats = new LinkedHashMap<>();
     boolean wrote;
+    /** The statements the request really ran. */
+    int statements;
     private long avoidable;
 
     static Watch start() {

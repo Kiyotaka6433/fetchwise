@@ -69,22 +69,11 @@ final class EagerLoads {
             List<Object> owners = path.owners(roots);
             int queries = Math.min(left, (path.lazyLoads(owners) + batchSize - 1) / batchSize);
             left -= queries;
-            Finding found = report.add(key(context, rootName, path, paged), queries > 0, queries, announceAt);
+            Finding found = report.add(FetchwiseReport.Key.of(context, rootName, path, paged, true), queries > 0, queries, announceAt);
             if (found != null) {
                 log.info("N+1 queries: {}", found);
             }
         }
-    }
-
-    private static FetchwiseReport.Key key(CallContext context, String rootName, AssociationPath path, boolean paged) {
-        String site = context.callSite();
-        int at = site.indexOf('@');
-        int collections = 0;
-        for (AssociationPath p = path; p != null; p = p.parent()) {
-            collections += p.isCollection() ? 1 : 0;
-        }
-        return new FetchwiseReport.Key(site.substring(0, at), site.substring(at + 1), context.endpoint(),
-                rootName, path.path(), collections, paged, true);
     }
 
     private static boolean takesAPage(Method method) {

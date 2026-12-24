@@ -177,14 +177,7 @@ final class SessionTracker {
         }
 
         FetchwiseReport.Key key(AssociationPath path) {
-            String site = context.callSite();
-            int at = site.indexOf('@');
-            int collections = 0;
-            for (AssociationPath p = path; p != null; p = p.parent()) {
-                collections += p.isCollection() ? 1 : 0;
-            }
-            return new FetchwiseReport.Key(site.substring(0, at), site.substring(at + 1), context.endpoint(),
-                    rootName, path.path(), collections, paged, false);
+            return FetchwiseReport.Key.of(context, rootName, path, paged, false);
         }
     }
 

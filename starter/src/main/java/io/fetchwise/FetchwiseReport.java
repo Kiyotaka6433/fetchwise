@@ -1,5 +1,7 @@
 package io.fetchwise;
 
+import io.fetchwise.context.CallContext;
+import io.fetchwise.model.AssociationPath;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -37,10 +39,31 @@ public final class FetchwiseReport {
 
     /**
      * @param collections how many of the path's hops are collections
+     * @param embedded    one of those collections is inside an embeddable
      * @param eager       the path is mapped EAGER and was loaded during the call
      */
     record Key(String repositoryMethod, String calledFrom, String endpoint, String entity, String path,
-               int collections, boolean paged, boolean eager) {
+               int collections, boolean embedded, boolean paged, boolean eager) {
+
+        Key(String repositoryMethod, String calledFrom, String endpoint, String entity, String path,
+            int collections, boolean paged, boolean eager) {
+            this(repositoryMethod, calledFrom, endpoint, entity, path, collections, false, paged, eager);
+        }
+
+        static Key of(CallContext context, String entity, AssociationPath path, boolean paged, boolean eager) {
+            String site = context.callSite();
+            int at = site.indexOf('@');
+            int collections = 0;
+            boolean embedded = false;
+            for (AssociationPath p = path; p != null; p = p.parent()) {
+                if (p.isCollection()) {
+                    collections++;
+                    embedded |= p.relativePath().contains(".");
+                }
+            }
+            return new Key(site.substring(0, at), site.substring(at + 1), context.endpoint(), entity, path.path(),
+                    collections, embedded, paged, eager);
+        }
     }
 
     /** A line of the application that calls a repository method. */
@@ -280,7 +303,8 @@ public final class FetchwiseReport {
 
     /**
      * An entity graph joins the association into the query. That is wrong for two lists, which fail or
-     * multiply rows, and for a list on a paged query before Hibernate 7.4.
+     * multiply rows, and for a list on a paged query before Hibernate 7.4. From 7.4 on it is still wrong
+     * for a list inside an embeddable: the limit cuts the joined rows, so results go missing (seen in 7.4.15).
      */
     private static String suggestion(Key key) {
         if (key.collections() > 1) {
@@ -290,6 +314,10 @@ public final class FetchwiseReport {
         if (key.collections() == 1 && key.paged() && !LIMITS_JOINED_LISTS_IN_SQL) {
             return "set spring.jpa.properties.hibernate.default_batch_fetch_size (before Hibernate 7.4 an entity"
                     + " graph would load every row and cut the page in memory)";
+        }
+        if (key.collections() == 1 && key.paged() && key.embedded()) {
+            return "set spring.jpa.properties.hibernate.default_batch_fetch_size (this list is inside an embeddable,"
+                    + " and with an entity graph Hibernate 7.4 leaves results out of the page)";
         }
         return "@EntityGraph(attributePaths = \"" + key.path() + "\") on " + key.repositoryMethod();
     }

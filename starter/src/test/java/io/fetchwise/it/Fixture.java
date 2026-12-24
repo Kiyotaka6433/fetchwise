@@ -77,6 +77,23 @@ public final class Fixture {
         @ManyToOne(fetch = FetchType.LAZY) Publisher sponsor;
     }
 
+    /** A list inside an embeddable, as in Conduit's {@code Article.contents.tags}. */
+    @jakarta.persistence.Embeddable
+    public static class Cast {
+        @jakarta.persistence.ManyToMany java.util.Set<Publisher> sponsors = new java.util.HashSet<>();
+    }
+
+    @Entity(name = "Play")
+    public static class Play {
+        @Id @GeneratedValue Long id;
+        @jakarta.persistence.Embedded Cast cast = new Cast();
+        public int sponsorCount() { return cast.sponsors.size(); }
+    }
+
+    public interface PlayRepository extends JpaRepository<Play, Long> {
+        Page<Play> findAllByOrderById(Pageable page);
+    }
+
     public interface BookRepository extends JpaRepository<Book, Long> {
         List<Book> findByAuthor(Author author);
 
@@ -239,6 +256,17 @@ public final class Fixture {
                         em.persist(review);
                     }
                 }
+            }
+        }
+
+        @Transactional
+        public void seedPlays(int count, int sponsorsEach) {
+            List<Publisher> sponsors = em.createQuery("select p from Publisher p order by p.id", Publisher.class)
+                    .setMaxResults(sponsorsEach).getResultList();
+            for (int i = 0; i < count; i++) {
+                Play play = new Play();
+                play.cast.sponsors.addAll(sponsors);
+                em.persist(play);
             }
         }
 

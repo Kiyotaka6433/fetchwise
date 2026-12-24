@@ -105,6 +105,20 @@ class DashboardTest {
         });
     }
 
+    @Test
+    void theProofsAreInTheJson() {
+        FetchwiseReport report = new FetchwiseReport();
+        Proof.Attempt best = new Proof.Attempt(java.util.List.of("a graph"), new Proof.Run(2, 5), null);
+        Proof.Attempt failed = new Proof.Attempt(java.util.List.of("a batch"), null, "failed");
+        report.addProof(new Proof("GET /owners", new Proof.Run(7, 5), java.util.List.of(best, failed), best,
+                java.util.List.of(), java.util.List.of("other callers"), false, null));
+        assertThat(ReportJson.write(report, FetchwiseProperties.Mode.OBSERVE, 5, "shop")).contains(
+                "\"proofs\":[{\"endpoint\":\"GET /owners\",\"queries\":7,\"attempts\":["
+                        + "{\"changes\":[\"a graph\"],\"queries\":2,\"best\":true,\"rejected\":null},"
+                        + "{\"changes\":[\"a batch\"],\"queries\":null,\"best\":false,\"rejected\":\"failed\"}],"
+                        + "\"notTried\":[],\"careful\":[\"other callers\"],\"responseVaries\":false,\"problem\":null}]");
+    }
+
     /** Two applications on localhost:8080 share the browser's storage. */
     @Test
     void saysWhichApplicationItIs() {

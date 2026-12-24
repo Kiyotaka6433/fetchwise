@@ -32,8 +32,9 @@ final class TrialInspector implements StatementInspector {
             trial.statements++;
         } else {
             Watch watch = Watch.current();
-            if (watch != null && writes(sql)) {
-                watch.wrote = true;
+            if (watch != null) {
+                watch.statements++;
+                watch.wrote |= writes(sql);
             }
         }
         return own == null ? sql : own.inspect(sql);

@@ -7,7 +7,7 @@ import java.util.Locale;
  * What happened when one request was replayed as it is and again with each fix switched on.
  *
  * @param asItIs         the request without any change
- * @param attempts       the fixes that were tried, in the order they were tried
+ * @param attempts       the fixes that were tried, the best first and the rejected last
  * @param best           the attempt with the fewest queries that was not rejected, or null
  * @param notTried       findings of this request whose fix can't be switched on from outside
  * @param alsoAffects    other callers of a changed method that would load the association without reading it
@@ -41,9 +41,9 @@ public record Proof(String endpoint, Run asItIs, List<Attempt> attempts, Attempt
             out.append(", replayed: ").append(queries(asItIs.statements())).append(" as it is");
         }
         for (Attempt a : attempts) {
-            out.append(line).append("    ").append(a == best ? "best   " : a.rejected() != null ? "no     " : "       ");
+            out.append(line).append("    ").append(a == best ? "best  " : a.rejected() != null ? "no    " : "      ");
             if (a.run() != null) {
-                out.append(String.format(Locale.ROOT, "%-12s", queries(a.run().statements())));
+                out.append(String.format(Locale.ROOT, "%-12s ", queries(a.run().statements())));
             }
             out.append(String.join(" and ", a.changes()));
             if (a.rejected() != null) {

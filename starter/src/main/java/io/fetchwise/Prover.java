@@ -179,6 +179,10 @@ final class Prover {
         if (before.failure() != null) {
             return new Proof(endpoint, null, List.of(), null, notTried, List.of(), false, before.failure());
         }
+        if (2 * before.run().statements() < watch.statements) {
+            return new Proof(endpoint, before.run(), List.of(), null, notTried, List.of(), false,
+                    "the request no longer runs these queries, perhaps because a cache answers it now");
+        }
         Map<List<Change>, Result> results = new LinkedHashMap<>();
         for (List<Change> plan : plans) {
             results.put(plan, send(sample, plan));
@@ -208,6 +212,10 @@ final class Prover {
                 chosen = attempt;
             }
         }
+        Attempt first = chosen;
+        attempts.sort(Comparator.comparing((Attempt a) -> a != first).thenComparing(a -> a.rejected() != null)
+                .thenComparingInt(a -> a.run() == null ? Integer.MAX_VALUE : a.run().statements())
+                .thenComparingInt(a -> a.changes().size()));
         return new Proof(endpoint, before.run(), attempts, chosen, notTried,
                 chosen == null ? List.of() : alsoAffects(best, watch), varies, problem);
     }
@@ -239,16 +247,32 @@ final class Prover {
         return new Result(null, null, "the replay tried to write to the database and was stopped");
     }
 
+    /**
+     * What is different, or null. A fix that joins a list can bring its {@code @OrderBy} into the query, and
+     * then the page has the same rows sorted by something else. The same bytes in another order show that.
+     */
+    static String difference(Response before, Response after) {
+        if (after.status() != before.status()) {
+            return "answers with status " + after.status();
+        }
+        if (after.same(before)) {
+            return null;
+        }
+        byte[] a = before.body().clone();
+        byte[] b = after.body().clone();
+        Arrays.sort(a);
+        Arrays.sort(b);
+        return Arrays.equals(a, b) ? "returns the same content in a different order" : "changes the response";
+    }
+
     /** Null if this result is a fix. */
     private static String rejection(Result result, Result before, boolean compare) {
         if (result.failure() != null) {
             return result.failure();
         }
-        if (result.response().status() != before.response().status()) {
-            return "answers with status " + result.response().status();
-        }
-        if (compare && !result.response().same(before.response())) {
-            return "changes the response";
+        String difference = difference(before.response(), result.response());
+        if (difference != null && (compare || result.response().status() != before.response().status())) {
+            return difference;
         }
         int needed = before.run().entities();
         if (result.run().entities() > needed * (1 + SPARE_ENTITIES)) {

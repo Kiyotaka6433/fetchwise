@@ -19,7 +19,20 @@ final class ReportJson {
                         String application) {
         return "{\"application\":" + quoted(application) + ",\"mode\":" + quoted(mode.name()) + ",\"startedAt\":" + startedAt
                 + ",\"findings\":" + array(report.findings(), ReportJson::finding)
-                + ",\"seen\":" + array(report.seen(), ReportJson::seen) + "}";
+                + ",\"seen\":" + array(report.seen(), ReportJson::seen)
+                + ",\"proofs\":" + array(report.proofs(), ReportJson::proof) + "}";
+    }
+
+    private static String proof(Proof p) {
+        return "{\"endpoint\":" + quoted(p.endpoint())
+                + ",\"queries\":" + (p.asItIs() == null ? "null" : p.asItIs().statements())
+                + ",\"attempts\":" + array(p.attempts(), a -> "{\"changes\":" + array(a.changes(), ReportJson::quoted)
+                        + ",\"queries\":" + (a.run() == null ? "null" : a.run().statements())
+                        + ",\"best\":" + (a == p.best()) + ",\"rejected\":" + quoted(a.rejected()) + "}")
+                + ",\"notTried\":" + array(p.notTried(), ReportJson::quoted)
+                + ",\"careful\":" + array(p.alsoAffects(), ReportJson::quoted)
+                + ",\"responseVaries\":" + p.responseVaries()
+                + ",\"problem\":" + quoted(p.problem()) + "}";
     }
 
     private static <T> String array(List<T> items, Function<T, String> write) {

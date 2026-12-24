@@ -38,7 +38,9 @@ class ProofTest {
     @Autowired Library library;
     @Autowired Loops loops;
     @Autowired PublisherRepository publishers;
+    @Autowired Fixture.PlayRepository plays;
     @Autowired EntityManagerFactory emf;
+    @Autowired org.springframework.transaction.PlatformTransactionManager transactions;
     @Autowired FetchwiseReport report;
 
     private final AtomicInteger served = new AtomicInteger();
@@ -52,6 +54,11 @@ class ProofTest {
         @GetMapping("/books") String books() { return "" + library.bookCounts(); }
         @PostMapping("/books") String booksByPost() { return "" + library.bookCounts(); }
         @GetMapping("/names") String names() { return "" + library.names(); }
+        @GetMapping("/plays") String plays() {
+            return new org.springframework.transaction.support.TransactionTemplate(transactions).execute(tx ->
+                    plays.findAllByOrderById(org.springframework.data.domain.Pageable.ofSize(4)).stream()
+                            .map(p -> "" + p.sponsorCount()).toList().toString());
+        }
         @GetMapping("/page") String page() { return "" + library.pagedBookCounts(0, 2); }
         @GetMapping("/reviews") String reviews() { return "" + library.reviewCounts(); }
         @GetMapping("/same") void same() { loops.sameQuery(6); }
@@ -69,6 +76,10 @@ class ProofTest {
             library.renamePublisherThenRead(library.firstPublisherId());
             return "1";
         }
+        /** Answered from memory from the second time on, as with {@code @Cacheable}. */
+        @GetMapping("/cached") String cached() {
+            return visits++ == 0 ? "" + library.bookCounts() : "36";
+        }
         /** Writes only from the second time on, so the first request doesn't show that it can write. */
         @GetMapping("/writes-later") String writesLater() {
             int sum = library.bookCounts();
@@ -83,6 +94,7 @@ class ProofTest {
     void start() {
         if (!seeded) {
             library.seed(12, 3, 2);
+            library.seedPlays(8, 3);
             seeded = true;
         }
         report.reset();
@@ -154,6 +166,21 @@ class ProofTest {
         }
     }
 
+    /**
+     * Hibernate 7.4 applies the limit to the joined rows when the list is inside an embeddable, and returns
+     * two plays instead of four. The advice must not lead there, and the proof has to notice it.
+     */
+    @Test
+    void aFixThatLosesRowsIsRejectedAndNotSuggested() throws Exception {
+        Proof proof = proofOf("/plays");
+        assertThat(with(proof, "@EntityGraph").rejected()).isNotNull();
+        assertThat(proof.best().changes()).singleElement().asString().contains("default_batch_fetch_size");
+        assertThat(report.findings()).singleElement().satisfies(f -> {
+            assertThat(f.association()).isEqualTo("Play.cast.sponsors");
+            assertThat(f.suggestion()).contains("default_batch_fetch_size").doesNotContain("@EntityGraph");
+        });
+    }
+
     @Test
     void theSameQueryIsTriedOnce() throws Exception {
         Proof proof = proofOf("/same");
@@ -213,6 +240,52 @@ class ProofTest {
         assertThat(publishers.countByNameStartingWith("x")).isZero();
         assertThat(proof.best()).isNull();
         assertThat(proof.problem()).contains("write");
+    }
+
+    /** Findings can overlap, so their queries may add up to more than the request ran. */
+    @Test
+    void overlappingFindingsAreNoCache() {
+        Watch watch = Watch.start();
+        try {
+            for (int i = 0; i < 9; i++) {
+                Watch.saw(new FetchwiseReport.Key("AuthorRepository.findAll", "Pages.books", "GET /books?" + i, "Author",
+                        "books", 1, false, false), 12);
+            }
+            watch.statements = 13;
+        } finally {
+            Watch.stop();
+        }
+        prover.offer(new Prover.Sample("/books", java.util.Map.of(), "localhost", 80), watch);
+        assertThat(report.proofs()).singleElement().satisfies(p -> assertThat(p.problem()).isNull());
+    }
+
+    @Test
+    void aCachedPageHasNothingToProve() throws Exception {
+        Proof proof = proofOf("/cached");
+        assertThat(proof.attempts()).isEmpty();
+        assertThat(proof.problem()).contains("cache");
+        assertThat(served).hasValue(1);
+    }
+
+    /** A list mapped with {@code @OrderBy} sorts the whole result once it is joined. */
+    @Test
+    void anotherOrderIsToldFromOtherContent() {
+        Prover.Response page = response(200, "Ann, Bob");
+        assertThat(Prover.difference(page, response(200, "Ann, Bob"))).isNull();
+        assertThat(Prover.difference(page, response(200, "Bob, Ann"))).contains("different order");
+        assertThat(Prover.difference(page, response(200, "Ann, Eve"))).isEqualTo("changes the response");
+        assertThat(Prover.difference(page, response(500, "Ann, Bob"))).contains("500");
+    }
+
+    private static Prover.Response response(int status, String body) {
+        return new Prover.Response(status, body.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void theBestComesFirstAndTheRejectedLast() throws Exception {
+        Proof proof = proofOf("/page");
+        assertThat(proof.attempts().get(0)).isSameAs(proof.best());
+        assertThat(proof.attempts()).extracting(a -> a.rejected() != null).isSorted();
     }
 
     @Test
