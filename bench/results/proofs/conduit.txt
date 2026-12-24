@@ -3,6 +3,8 @@ GET /articles/feed?limit,offset, replayed: 23 queries as it is
     best  5 queries    spring.jpa.properties.hibernate.default_batch_fetch_size=16 (same response)
     no    3 queries    @EntityGraph(attributePaths = {"author", "contents.tags"}) on ArticleRepository.findAllByUserFavoritedContains and spring.jpa.properties.hibernate.default_batch_fetch_size=16 (changes the response)
     no    5 queries    @EntityGraph(attributePaths = {"author", "contents.tags"}) on ArticleRepository.findAllByUserFavoritedContains (changes the response)
+    no    5 queries    @EntityGraph(attributePaths = "author") on ArticleRepository.findAllByUserFavoritedContains and spring.jpa.properties.hibernate.default_batch_fetch_size=16 (changes the response)
+    no    23 queries   @EntityGraph(attributePaths = "author") on ArticleRepository.findAllByUserFavoritedContains (changes the response)
 GET /articles/{slug}/comments, replayed: 17 queries as it is
     best  4 queries    @EntityGraph(attributePaths = "comments.author") on ArticleRepository.findFirstByContentsTitleSlug (same response)
     no    4 queries    @EntityGraph(attributePaths = "comments.author") on ArticleRepository.findFirstByContentsTitleSlug and spring.jpa.properties.hibernate.default_batch_fetch_size=16 (loads 63 entities where the request needs 33)
@@ -15,15 +17,21 @@ GET /articles?author,limit,offset, replayed: 12 queries as it is
 GET /articles?favorited,limit,offset, replayed: 43 queries as it is
     best  7 queries    spring.jpa.properties.hibernate.default_batch_fetch_size=16 (same response)
     no    3 queries    @EntityGraph(attributePaths = {"author", "contents.tags"}) on ArticleRepository.findAllByUserFavoritedContains and spring.jpa.properties.hibernate.default_batch_fetch_size=16 (changes the response)
+    no    7 queries    @EntityGraph(attributePaths = "author") on ArticleRepository.findAllByUserFavoritedContains and spring.jpa.properties.hibernate.default_batch_fetch_size=16 (returns the same content in a different order)
     no    9 queries    @EntityGraph(attributePaths = {"author", "contents.tags"}) on ArticleRepository.findAllByUserFavoritedContains (changes the response)
+    no    43 queries   @EntityGraph(attributePaths = "author") on ArticleRepository.findAllByUserFavoritedContains (returns the same content in a different order)
 GET /articles?limit,offset, replayed: 42 queries as it is
     best  6 queries    spring.jpa.properties.hibernate.default_batch_fetch_size=16 (same response)
     no    2 queries    @EntityGraph(attributePaths = {"author", "contents.tags"}) on ArticleRepository.findAll and spring.jpa.properties.hibernate.default_batch_fetch_size=16 (changes the response)
+    no    6 queries    @EntityGraph(attributePaths = "author") on ArticleRepository.findAll and spring.jpa.properties.hibernate.default_batch_fetch_size=16 (changes the response)
     no    8 queries    @EntityGraph(attributePaths = {"author", "contents.tags"}) on ArticleRepository.findAll (changes the response)
+    no    42 queries   @EntityGraph(attributePaths = "author") on ArticleRepository.findAll (changes the response)
 GET /articles?limit,offset,tag, replayed: 45 queries as it is
     best  7 queries    spring.jpa.properties.hibernate.default_batch_fetch_size=16 (same response)
     no    3 queries    @EntityGraph(attributePaths = {"author", "contents.tags"}) on ArticleRepository.findAllByContentsTagsContains and spring.jpa.properties.hibernate.default_batch_fetch_size=16 (changes the response)
+    no    7 queries    @EntityGraph(attributePaths = "author") on ArticleRepository.findAllByContentsTagsContains and spring.jpa.properties.hibernate.default_batch_fetch_size=16 (changes the response)
     no    10 queries   @EntityGraph(attributePaths = {"author", "contents.tags"}) on ArticleRepository.findAllByContentsTagsContains (changes the response)
+    no    43 queries   @EntityGraph(attributePaths = "author") on ArticleRepository.findAllByContentsTagsContains (changes the response)
 
 statements, conduit                             unchanged              batch size 16
                                       replayed       real        replayed       real

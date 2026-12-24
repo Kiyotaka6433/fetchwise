@@ -61,10 +61,17 @@ class ProofTest {
             loops.findEachPublisher();
             return "done";
         }
-        @GetMapping("/plays") String plays() {
+        @GetMapping("/plays") String plays() { return plays(4); }
+        @GetMapping("/all-plays") String allPlays() { return plays(100); }
+        private String plays(int size) {
+            return new org.springframework.transaction.support.TransactionTemplate(transactions).execute(tx ->
+                    plays.findAllByOrderById(org.springframework.data.domain.Pageable.ofSize(size)).stream()
+                            .map(p -> "" + p.sponsorCount()).toList().toString());
+        }
+        @GetMapping("/publishers") String publishers() {
             return new org.springframework.transaction.support.TransactionTemplate(transactions).execute(tx ->
                     plays.findAllByOrderById(org.springframework.data.domain.Pageable.ofSize(4)).stream()
-                            .map(p -> "" + p.sponsorCount()).toList().toString());
+                            .map(p -> p.sponsorCount() + p.directorName()).toList().toString());
         }
         @GetMapping("/page") String page() { return "" + library.pagedBookCounts(0, 2); }
         @GetMapping("/reviews") String reviews() { return "" + library.reviewCounts(); }
@@ -201,6 +208,38 @@ class ProofTest {
         Proof proof = proofOf("/found");
         assertThat(proof.attempts()).isEmpty();
         assertThat(proof.notTried()).singleElement().asString().contains("EntityManager query on");
+    }
+
+    /** An annotation is for every caller of the method, so one page can't recommend what breaks another. */
+    @Test
+    void aFixThatBreaksAnotherPageIsNoFixHere() throws Exception {
+        mvc.perform(get("/all-plays"));
+        assertThat(report.proofs()).singleElement()
+                .satisfies(p -> assertThat(with(p, "@EntityGraph").rejected()).isNull());
+        mvc.perform(get("/plays"));
+        Proof all = report.proofs().stream().filter(p -> p.endpoint().equals("GET /all-plays")).findFirst().orElseThrow();
+        assertThat(with(all, "@EntityGraph").rejected()).contains("GET /plays");
+        assertThat(all.best().changes()).singleElement().asString().contains("default_batch_fetch_size");
+        assertThat(all.attempts().get(0)).isSameAs(all.best());
+    }
+
+    /** The to-one part of a graph is still worth trying when its list is what breaks the page. */
+    @Test
+    void aGraphIsAlsoTriedWithoutTheListThatBreaksIt() throws Exception {
+        Proof proof = proofOf("/publishers");
+        assertThat(with(proof, "@EntityGraph(attributePaths = {\"cast.sponsors\", \"director\"})").rejected()).isNotNull();
+        assertThat(with(proof, "@EntityGraph(attributePaths = \"director\")").rejected()).isNull();
+        assertThat(proof.best().changes()).hasSize(2)
+                .anyMatch(c -> c.contains("(attributePaths = \"director\")")).anyMatch(c -> c.contains("batch_fetch"));
+        assertThat(report.findings()).noneMatch(f -> f.suggestion().contains("@EntityGraph(attributePaths = \"cast.sponsors\")"));
+    }
+
+    @Test
+    void whatWasProvenStaysWhenALaterRequestProvesNothing() {
+        Attempt best = new Attempt(List.of("a batch size"), new Proof.Run(2, 5), null);
+        report.addProof(new Proof("GET /x", new Proof.Run(7, 5), List.of(best), best, List.of(), List.of(), false, null));
+        report.addProof(new Proof("GET /x", new Proof.Run(9, 5), List.of(), null, List.of(), List.of(), false, "a cache"));
+        assertThat(report.proofs()).singleElement().satisfies(p -> assertThat(p.best()).isNotNull());
     }
 
     @Test

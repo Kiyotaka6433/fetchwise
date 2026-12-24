@@ -4,10 +4,12 @@ import io.fetchwise.FetchwiseReport;
 import io.fetchwise.Proof;
 import jakarta.persistence.EntityManagerFactory;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ThreadPoolExecutor;
 import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
@@ -36,7 +38,7 @@ public final class ProofCheck {
         run(app, count, List.of("fetchwise.mode=OBSERVE", "fetchwise.prove=true"), (ctx, client, requests) -> {
             FetchwiseReport report = ctx.getBean(FetchwiseReport.class);
             ThreadPoolExecutor replays = ctx.getBean("fetchwiseReplays", ThreadPoolExecutor.class);
-            Map<Proof, Boolean> seen = new IdentityHashMap<>();
+            Set<List<Object>> seen = new HashSet<>(); // what a proof measured; its verdicts can change later
             for (Request r : requests) {
                 client.send(r);
                 Thread.sleep(15); // the server hands the request over just after it has answered
@@ -44,7 +46,9 @@ public final class ProofCheck {
                     Thread.sleep(5);
                 }
                 for (Proof p : report.proofs()) {
-                    if (seen.put(p, true) == null) {
+                    List<Object> runs = new ArrayList<>(List.of(p.endpoint(), String.valueOf(p.asItIs())));
+                    p.attempts().stream().map(a -> a.changes() + " " + a.run()).sorted().forEach(runs::add);
+                    if (seen.add(runs)) {
                         proofs.put(p, r);
                     }
                 }

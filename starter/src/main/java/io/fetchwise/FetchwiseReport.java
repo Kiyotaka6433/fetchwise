@@ -2,10 +2,13 @@ package io.fetchwise;
 
 import io.fetchwise.context.CallContext;
 import io.fetchwise.model.AssociationPath;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
@@ -35,7 +38,8 @@ public final class FetchwiseReport {
 
     private final Map<Key, Stats> stats = new ConcurrentHashMap<>();
     private final Map<RepeatKey, Stats> repeats = new ConcurrentHashMap<>();
-    private final Map<String, Proof> proofs = new ConcurrentHashMap<>();
+    private final Map<String, Tried> proofs = new ConcurrentHashMap<>();
+    private final Set<Broken> broken = ConcurrentHashMap.newKeySet();
 
     /**
      * @param collections how many of the path's hops are collections
@@ -233,7 +237,43 @@ public final class FetchwiseReport {
     }
 
     void addProof(Proof proof) {
-        proofs.put(proof.endpoint(), proof);
+        addProof(proof, List.of());
+    }
+
+    /**
+     * @param graphs the entity graphs of each attempt, in the order of the proof's attempts, or empty
+     */
+    void addProof(Proof proof, List<List<UsedGraph>> graphs) {
+        // A later request that proves nothing must not hide what an earlier one did.
+        proofs.merge(proof.endpoint(), new Tried(proof, graphs),
+                (before, now) -> proof.attempts().isEmpty() ? before : now);
+    }
+
+    /** An entity graph on a repository method, as a replay used it. */
+    record UsedGraph(String method, String entity, Set<String> paths) {
+    }
+
+    private record Tried(Proof proof, List<List<UsedGraph>> graphs) {
+    }
+
+    /**
+     * A graph that broke a request. It is an annotation, so it would do that wherever the method is called.
+     *
+     * @param paths the ones to blame: its lists if it has any, since those change order, limits and row counts
+     */
+    private record Broken(String method, Set<String> paths, String endpoint, String what) {
+    }
+
+    void graphBroke(String method, Set<String> paths, String endpoint, String what) {
+        if (broken.size() < MAX_KEYS) {
+            broken.add(new Broken(method, Set.copyOf(paths), endpoint, what));
+        }
+    }
+
+    /** What went wrong with a graph like this one and where, or null. */
+    private String broke(String method, Set<String> paths) {
+        return broken.stream().filter(b -> b.method().equals(method) && paths.containsAll(b.paths()))
+                .map(b -> b.what() + " on " + b.endpoint()).sorted().findFirst().orElse(null);
     }
 
     /**
@@ -241,14 +281,40 @@ public final class FetchwiseReport {
      * {@code fetchwise.prove=true}.
      */
     public List<Proof> proofs() {
-        return new TreeMap<>(proofs).values().stream().toList();
+        return new TreeMap<>(proofs).values().stream().map(this::compared).toList();
+    }
+
+    /** The proof of one endpoint, without the fixes that a replay of another request turned down. */
+    private Proof compared(Tried tried) {
+        Proof p = tried.proof();
+        if (tried.graphs().isEmpty()) {
+            return p;
+        }
+        List<Proof.Attempt> attempts = new ArrayList<>();
+        Map<Proof.Attempt, List<UsedGraph>> used = new IdentityHashMap<>();
+        for (int i = 0; i < p.attempts().size(); i++) {
+            Proof.Attempt a = p.attempts().get(i);
+            if (a.rejected() == null) {
+                String broke = tried.graphs().get(i).stream().map(g -> broke(g.method(), g.paths()))
+                        .filter(Objects::nonNull).findFirst().orElse(null);
+                a = broke == null ? a : new Proof.Attempt(a.changes(), a.run(), broke);
+            }
+            attempts.add(a);
+            used.put(a, tried.graphs().get(i));
+        }
+        attempts.sort(Proof.BEST_FIRST);
+        Proof.Attempt best = attempts.isEmpty() || attempts.get(0).rejected() != null ? null : attempts.get(0);
+        List<String> careful = best == null ? List.of() : used.get(best).stream()
+                .flatMap(g -> callersThatDontRead(g.method(), g.entity(), g.paths(), p.endpoint()).stream())
+                .distinct().limit(5).toList();
+        return new Proof(p.endpoint(), p.asItIs(), attempts, best, p.notTried(), careful, p.responseVaries(), p.problem());
     }
 
     /** Callers of this method, other than on this endpoint, that mostly leave one of the paths alone. */
     List<String> callersThatDontRead(String repositoryMethod, String entity, Set<String> paths, String endpoint) {
         return stats.entrySet().stream()
                 .filter(e -> e.getKey().repositoryMethod().equals(repositoryMethod) && e.getKey().entity().equals(entity)
-                        && paths.contains(e.getKey().path()) && !e.getKey().endpoint().equals(endpoint))
+                        && paths.contains(e.getKey().path()) && !readable(e.getKey().endpoint()).equals(endpoint))
                 .filter(e -> {
                     synchronized (e.getValue()) {
                         return 2 * e.getValue().used < e.getValue().calls;
@@ -272,9 +338,10 @@ public final class FetchwiseReport {
         stats.clear();
         repeats.clear();
         proofs.clear();
+        broken.clear();
     }
 
-    private static Finding finding(Key key, Stats s) {
+    private Finding finding(Key key, Stats s) {
         return new Finding(key.eager() ? Kind.EAGER_ASSOCIATION : Kind.LAZY_ASSOCIATION, key.repositoryMethod(), withoutLambda(key.calledFrom()), readable(key.endpoint()),
                 key.entity() + "." + key.path(), s.calls, s.used, s.queries, s.avoidable,
                 key.eager() ? suggestion(key) + "; or make it LAZY if most callers don't read it" : suggestion(key));
@@ -314,7 +381,12 @@ public final class FetchwiseReport {
      * multiply rows, and for a list on a paged query before Hibernate 7.4. From 7.4 on it is still wrong
      * for a list inside an embeddable: the limit cuts the joined rows, so results go missing (seen in 7.4.15).
      */
-    private static String suggestion(Key key) {
+    private String suggestion(Key key) {
+        String broke = broke(key.repositoryMethod(), Set.of(key.path()));
+        if (broke != null) {
+            return "set spring.jpa.properties.hibernate.default_batch_fetch_size (a replay with an entity graph "
+                    + broke + ")";
+        }
         if (key.collections() > 1) {
             return "set spring.jpa.properties.hibernate.default_batch_fetch_size (an entity graph would join two"
                     + " collections and multiply the rows)";

@@ -29,6 +29,7 @@ class FailOnNPlusOneTest {
     @SpringBootTest(classes = Fixture.App.class, properties = DB)
     @FailOnNPlusOne
     static class Strict {
+        @jakarta.persistence.PersistenceContext jakarta.persistence.EntityManager em;
         @Autowired Library library;
         @Autowired Loops loops;
         @Autowired Fixture.PublisherRepository publishers;
@@ -38,6 +39,21 @@ class FailOnNPlusOneTest {
         void seed() { library.seed(4, 2, 0); }
         void association() { library.bookCounts(); }
         void loop() { loops.oneByOne(3); }
+        void loopWithoutARepository() { loops.findEachPublisher(); }
+        void lazyLoadsWithoutARepository() { loops.booksOfQueriedAuthors(); }
+        void lazyLoadsOfAQueryInTheTestItself() {
+            new TransactionTemplate(transactions).executeWithoutResult(tx -> em.createQuery("select a from Author a",
+                    Fixture.Author.class).getResultList().forEach(a -> a.getBooks().size()));
+            assertThat(report.findings()).hasSize(1);
+        }
+        void findsInTheTestItself() {
+            new TransactionTemplate(transactions).executeWithoutResult(tx -> {
+                for (long id = 1; id < 5; id++) {
+                    em.find(Fixture.Publisher.class, id);
+                }
+            });
+            assertThat(report.findings()).hasSize(1);
+        }
         void clean() { library.names(); }
         void fixed() { library.bookCountsWithTheSuggestedFix(); }
         void failsByItself() {
@@ -96,6 +112,10 @@ class FailOnNPlusOneTest {
     static class AllowsAssociation extends Strict {
     }
 
+    @FailOnNPlusOne(allow = "Fixture$Loops.findEachPublisher")
+    static class AllowsCallerWithoutARepository extends Strict {
+    }
+
     @FailOnNPlusOne(allow = "Fixture$Loops.oneByOne")
     static class AllowsCaller extends Strict {
     }
@@ -124,6 +144,18 @@ class FailOnNPlusOneTest {
         // The tests before it must not count against a clean one.
         run(Strict.class, "clean");
         run(Strict.class, "fixed");
+    }
+
+    @Test
+    void failsOnLoopsWithoutARepositoryUnlessTheTestRunsThemItself() {
+        run(Strict.class, "seed");
+        assertThatThrownBy(() -> run(Strict.class, "loopWithoutARepository")).isInstanceOf(AssertionError.class)
+                .hasMessageContainingAll("EntityManager query on", "Fixture$Loops.findEachPublisher");
+        assertThatThrownBy(() -> run(Strict.class, "lazyLoadsWithoutARepository")).isInstanceOf(AssertionError.class)
+                .hasMessageContainingAll("Lazy loading of", "Fixture$Loops");
+        run(Strict.class, "findsInTheTestItself");
+        run(Strict.class, "lazyLoadsOfAQueryInTheTestItself");
+        run(AllowsCallerWithoutARepository.class, "loopWithoutARepository");
     }
 
     @Test

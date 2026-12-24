@@ -82,6 +82,10 @@ The entity graph runs fewer queries, but the owners come back in another order. 
 is turned down when it changes the response, saves nothing, or loads over 25% more entities. When
 the unchanged request gives other numbers the second time, fetchwise says that nothing is proven.
 
+An annotation counts for every caller of a method. So a graph that breaks one page is also turned down on the others that
+call the same method, and the report stops suggesting it. Searching owners by name runs that same query, and the graph passed there
+when it was replayed alone.
+
 **Are the replayed numbers right?** I restarted both benchmark applications without fetchwise, once unchanged and once
 with the batch size really set, and sent the same requests. On Conduit all 16 query counts were the same as in the replay. On
 PetClinic 8 of 9 were. The ninth is a page that PetClinic caches, and there fetchwise reports that nothing is proven
@@ -92,8 +96,14 @@ SQL as the annotation.
 `contents.tags`. With Hibernate 7.4.15 that query returned 7 articles where 20 were asked for, because the limit counted joined rows. The
 replay turned it down, and the report no longer suggests it.
 
-I read the documentation of eight other tools that find N+1 queries in Hibernate applications in December 2026. Some suggest a fix. I found
-none that tries it and measures the result.
+Other tools find N+1 queries too, and some suggest a fix. In December 2026 none of these described trying the fix and measuring it in
+its documentation: [QuickPerf](https://github.com/quick-perf/quickperf), [JPlusOne](https://github.com/adgadev/jplusone),
+[hibernate-doctor](https://github.com/adeshsuryan/hibernate-doctor),
+[N+1 query problem detector](https://github.com/fabioformosa/n-plus-one-query-problem-detector),
+[hibernate-n-plus-one-detector](https://github.com/mazy06/hibernate-n-plus-one-detector),
+[IntelliJ's Hibernate Debugger](https://www.jetbrains.com/help/idea/hibernate-debugger.html),
+[JOptimize](https://www.joptimize.io/blog/spring-boot-n-plus-one-query-fix) and
+[Hypersistence Optimizer](https://vladmihalcea.com/hypersistence-optimizer/docs/user-guide/).
 
 What to know before you turn it on:
 
@@ -106,6 +116,8 @@ What to know before you turn it on:
 - The replay goes over plain HTTP to the same address and port, with the headers of the original request, so a signed-in
   page stays signed in. fetchwise doesn't log the headers or the values in the URL. Servers that use HTTPS themselves are left out.
 - A loop with a different value each time needs a different query, which fetchwise can't switch on. It says so.
+- A proof is about the requests that were replayed. Another request to the same page can have other data, so test the fix
+  after you make it.
 - It counts queries and entities. It does not measure time.
 
 ### See it while the application runs
@@ -460,10 +472,11 @@ Adding the report made no difference that these runs could show. Alternating the
 it, twice each, gave medians of 214 and 237 µs before and 216 and 216 µs after on PetClinic, and 385 and
 424 µs before and 316 and 505 µs after on Conduit. Two runs each, this far apart, can't rule out a small cost.
 
-Finding loops without a repository, new in 0.4.0, costs more, because it looks at the call stack once for each
-different statement of a request. Alternating the version before and after it, twice each, gave medians of 519 and 496 µs
+Finding loops without a repository, new in 0.4.0, costs more, because it looks at the call stack: once per request
+for a statement that a repository runs, and every time for one that runs without a repository. Alternating the version before and after it, twice each, gave medians of 519 and 496 µs
 before and 1230 and 1258 µs after on PetClinic, and 725 and 701 µs before and 1523 and 1363 µs after on Conduit (500 warm-up and 1000
-measured requests, H2). Only `OBSERVE` mode pays this.
+measured requests, H2). Neither application
+has such a loop, so one that does will pay more. Only `OBSERVE` mode pays this.
 
 Timing each step inside a real run showed that most of it is building the call context: finding
 the calling frames and reading the request. Two changes brought PetClinic's median down in a short

@@ -87,6 +87,8 @@ public final class Fixture {
     public static class Play {
         @Id @GeneratedValue Long id;
         @jakarta.persistence.Embedded Cast cast = new Cast();
+        @ManyToOne(fetch = FetchType.LAZY) Author director;
+        public String directorName() { return director.getName(); }
         public int sponsorCount() { return cast.sponsors.size(); }
     }
 
@@ -307,9 +309,11 @@ public final class Fixture {
         public void seedPlays(int count, int sponsorsEach) {
             List<Publisher> sponsors = em.createQuery("select p from Publisher p order by p.id", Publisher.class)
                     .setMaxResults(sponsorsEach).getResultList();
+            List<Author> authors = em.createQuery("select a from Author a order by a.id", Author.class).getResultList();
             for (int i = 0; i < count; i++) {
                 Play play = new Play();
                 play.cast.sponsors.addAll(sponsors);
+                play.director = authors.get(i % authors.size());
                 em.persist(play);
             }
         }

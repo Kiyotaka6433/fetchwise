@@ -60,14 +60,18 @@ final class RepeatedQueries {
     private final FetchwiseReport report;
     private final FetchwiseMetrics metrics;
     private final int announceAt;
+    /** The class names of the entities and what they are made of. */
+    private final Set<String> entities;
     private final Map<Session, Open> open = new IdentityHashMap<>();
     private final AtomicInteger openRequests = new AtomicInteger();
 
-    RepeatedQueries(ContextResolver resolver, FetchwiseReport report, FetchwiseMetrics metrics, int announceAt) {
+    RepeatedQueries(ContextResolver resolver, FetchwiseReport report, FetchwiseMetrics metrics, int announceAt,
+                    Set<String> entities) {
         this.resolver = resolver;
         this.report = report;
         this.metrics = metrics;
         this.announceAt = announceAt;
+        this.entities = entities;
     }
 
     /**
@@ -331,8 +335,13 @@ final class RepeatedQueries {
                     return; // the repository was called later
                 }
                 List<String> frames = c.caller.frames();
+                // An entity's getter only passes the call on, so its caller is the place to look at.
+                int at = 0;
+                while (at + 1 < frames.size() && entities.contains(site.callers().get(at).type())) {
+                    at++;
+                }
                 var key = new FetchwiseReport.RepeatKey(site.kind().describe(site.sql()),
-                        frames.isEmpty() ? "?" : frames.get(0), c.caller.endpoint(), site.kind());
+                        frames.isEmpty() ? "?" : frames.get(at), c.caller.endpoint(), site.kind());
                 boolean loop = c.queries >= REPEATS && !OFFSET.matcher(site.sql()).find();
                 loops.merge(key, loop ? c.queries : 0, Integer::sum);
                 if (loop && site.sql().contains("?")) {

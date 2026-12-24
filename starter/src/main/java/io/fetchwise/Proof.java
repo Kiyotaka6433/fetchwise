@@ -1,5 +1,6 @@
 package io.fetchwise;
 
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 
@@ -7,6 +8,8 @@ import java.util.Locale;
  * What happened when one request was replayed as it is and again with each fix switched on.
  *
  * @param asItIs         the request without any change
+ * <p>It is about the requests that were replayed, not about every request that this endpoint may get.
+ *
  * @param attempts       the fixes that were tried, the best first and the rejected last
  * @param best           the attempt with the fewest queries that was not rejected, or null
  * @param notTried       findings of this request whose fix can't be switched on from outside
@@ -16,6 +19,12 @@ import java.util.Locale;
  */
 public record Proof(String endpoint, Run asItIs, List<Attempt> attempts, Attempt best, List<String> notTried,
                     List<String> alsoAffects, boolean responseVaries, String problem) {
+
+    /** Fixes first; of those the fewest queries, then the fewest changes, then the fewest entities. */
+    static final Comparator<Attempt> BEST_FIRST = Comparator.comparing((Attempt a) -> a.rejected() != null)
+            .thenComparingInt(a -> a.run() == null ? Integer.MAX_VALUE : a.run().statements())
+            .thenComparingInt(a -> a.changes().size())
+            .thenComparingInt(a -> a.run() == null ? Integer.MAX_VALUE : a.run().entities());
 
     /**
      * What one replay did.

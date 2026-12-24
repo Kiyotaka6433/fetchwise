@@ -22,6 +22,7 @@ import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.stream.Collectors;
 import org.aopalliance.intercept.MethodInterceptor;
 import org.aopalliance.intercept.MethodInvocation;
 import org.hibernate.Hibernate;
@@ -74,7 +75,9 @@ public final class RepositoryCallInterceptor {
         boolean observe = properties.getMode() == Mode.OBSERVE;
         int announceAt = observe ? properties.getMinObservations() : 0;
         this.tracker = new SessionTracker(predictor, metrics, fanout, report, rule.lazyBatchSize(), announceAt);
-        this.repeated = observe ? new RepeatedQueries(resolver, report, metrics, announceAt) : null;
+        this.repeated = observe ? new RepeatedQueries(resolver, report, metrics, announceAt,
+                emf.getMetamodel().getManagedTypes().stream().map(t -> t.getJavaType().getName())
+                        .collect(Collectors.toUnmodifiableSet())) : null;
         if (observe && emf.unwrap(SessionFactoryImplementor.class).getSessionFactoryOptions()
                 .getStatementInspector() instanceof TrialInspector inspector) {
             inspector.listen(sql -> {

@@ -3,6 +3,7 @@ GET /owners/{ownerId}, replayed: 9 queries as it is
     best  2 queries    @EntityGraph(attributePaths = "pets.type") on OwnerRepository.findById and spring.jpa.properties.hibernate.default_batch_fetch_size=16 (same response)
           4 queries    spring.jpa.properties.hibernate.default_batch_fetch_size=16 (same response)
           5 queries    @EntityGraph(attributePaths = "pets.type") on OwnerRepository.findById (same response)
+    careful: GET /owners/{ownerId}/edit calls OwnerRepository.findById too and doesn't read Owner.pets.type; give it a method of its own
 GET /owners/{ownerId}/pets/new, replayed: 9 queries as it is
     best  3 queries    run PetTypeRepository.findPetTypes once and pass the result on (same response)
 GET /owners/{ownerId}/pets/{petId}/edit, replayed: 8 queries as it is
@@ -13,9 +14,9 @@ GET /owners/{ownerId}/pets/{petId}/edit, replayed: 8 queries as it is
           7 queries    @EntityGraph(attributePaths = "pets.type") on OwnerRepository.findById (same response)
     careful: GET /owners/{ownerId}/edit calls OwnerRepository.findById too and doesn't read Owner.pets.type; give it a method of its own
 GET /owners?lastName,page, replayed: 7 queries as it is
-    best  2 queries    @EntityGraph(attributePaths = "pets") on OwnerRepository.findByLastNameStartingWith (same response)
-          2 queries    @EntityGraph(attributePaths = "pets") on OwnerRepository.findByLastNameStartingWith and spring.jpa.properties.hibernate.default_batch_fetch_size=16 (same response)
-          3 queries    spring.jpa.properties.hibernate.default_batch_fetch_size=16 (same response)
+    best  3 queries    spring.jpa.properties.hibernate.default_batch_fetch_size=16 (same response)
+    no    2 queries    @EntityGraph(attributePaths = "pets") on OwnerRepository.findByLastNameStartingWith (returns the same content in a different order on GET /owners?page)
+    no    2 queries    @EntityGraph(attributePaths = "pets") on OwnerRepository.findByLastNameStartingWith and spring.jpa.properties.hibernate.default_batch_fetch_size=16 (returns the same content in a different order on GET /owners?page)
 GET /owners?page, replayed: 7 queries as it is
     best  3 queries    spring.jpa.properties.hibernate.default_batch_fetch_size=16 (same response)
     no    2 queries    @EntityGraph(attributePaths = "pets") on OwnerRepository.findByLastNameStartingWith (returns the same content in a different order)

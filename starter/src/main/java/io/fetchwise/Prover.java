@@ -2,6 +2,7 @@ package io.fetchwise;
 
 import io.fetchwise.FetchwiseReport.Key;
 import io.fetchwise.FetchwiseReport.RepeatKey;
+import io.fetchwise.FetchwiseReport.UsedGraph;
 import io.fetchwise.Proof.Attempt;
 import io.fetchwise.Proof.Run;
 import jakarta.persistence.EntityManagerFactory;
@@ -16,6 +17,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HexFormat;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -38,6 +40,7 @@ final class Prover {
     private static final Logger log = LoggerFactory.getLogger(Prover.class);
 
     static final int BATCH = 16;
+    private static final String SAVES_NOTHING = "saves nothing";
     /** An endpoint is proven again only for a request that wastes at least this many times more queries. */
     private static final int WORSE = 2;
     private static final int PROOFS_PER_ENDPOINT = 3;
@@ -159,7 +162,6 @@ final class Prover {
     private void prove(Sample sample, Watch watch) {
         try {
             Proof proof = replay(sample, watch);
-            report.addProof(proof);
             log.info("N+1 fix tried: {}", proof);
         } catch (RuntimeException e) {
             log.warn("fetchwise could not replay {}", FetchwiseReport.readable(watch.endpoint()), e);
@@ -175,19 +177,22 @@ final class Prover {
                 .distinct().toList();
         List<List<Change>> plans = plans(watch);
         if (plans.isEmpty()) {
-            return new Proof(endpoint, null, List.of(), null, notTried, List.of(), false, null);
+            return add(new Proof(endpoint, null, List.of(), null, notTried, List.of(), false, null), List.of());
         }
         Result before = send(sample, List.of());
         if (before.failure() != null) {
-            return new Proof(endpoint, null, List.of(), null, notTried, List.of(), false, before.failure());
+            return add(new Proof(endpoint, null, List.of(), null, notTried, List.of(), false, before.failure()), List.of());
         }
         if (2 * before.run().statements() < watch.statements) {
-            return new Proof(endpoint, before.run(), List.of(), null, notTried, List.of(), false,
-                    "the request no longer runs these queries, perhaps because a cache answers it now");
+            return add(new Proof(endpoint, before.run(), List.of(), null, notTried, List.of(), false,
+                    "the request no longer runs these queries, perhaps because a cache answers it now"), List.of());
         }
         Map<List<Change>, Result> results = new LinkedHashMap<>();
         for (List<Change> plan : plans) {
             results.put(plan, send(sample, plan));
+        }
+        for (List<Change> plan : withoutLists(plans, results, before)) {
+            results.putIfAbsent(plan, send(sample, plan));
         }
         List<Change> best = best(results, before, true);
         if (best != null) {
@@ -202,24 +207,81 @@ final class Prover {
         if (varies) {
             best = best(results, before, false);
         }
+        if (problem != null) {
+            return add(new Proof(endpoint, before.run(), List.of(), null, notTried, List.of(), varies, problem), List.of());
+        }
         List<Attempt> attempts = new ArrayList<>();
-        Attempt chosen = null;
+        List<List<UsedGraph>> graphs = new ArrayList<>();
+        Map<Attempt, List<UsedGraph>> used = new IdentityHashMap<>();
         for (Map.Entry<List<Change>, Result> e : results.entrySet()) {
-            String rejected = problem != null ? null : rejection(e.getValue(), before, !varies);
+            String rejected = rejection(e.getValue(), before, !varies);
             Attempt attempt = new Attempt(e.getKey().stream().map(Change::text).toList(), e.getValue().run(), rejected);
-            if (problem == null) {
-                attempts.add(attempt);
-            }
-            if (e.getKey().equals(best) && problem == null) {
-                chosen = attempt;
+            attempts.add(attempt);
+            used.put(attempt, e.getKey().stream().filter(c -> c.graph() != null)
+                    .map(c -> new UsedGraph(c.method(), c.graph().entity(), c.graph().paths())).toList());
+            if (rejected != null && !rejected.equals(SAVES_NOTHING) && e.getValue().failure() == null) {
+                blame(e.getKey(), endpoint, rejected);
             }
         }
-        Attempt first = chosen;
-        attempts.sort(Comparator.comparing((Attempt a) -> a != first).thenComparing(a -> a.rejected() != null)
-                .thenComparingInt(a -> a.run() == null ? Integer.MAX_VALUE : a.run().statements())
-                .thenComparingInt(a -> a.changes().size()));
-        return new Proof(endpoint, before.run(), attempts, chosen, notTried,
-                chosen == null ? List.of() : alsoAffects(best, watch), varies, problem);
+        attempts.sort(Proof.BEST_FIRST);
+        attempts.forEach(a -> graphs.add(used.get(a)));
+        Attempt first = best == null ? null : attempts.get(0);
+        return add(new Proof(endpoint, before.run(), attempts, first, notTried, List.of(), varies, null), graphs);
+    }
+
+    /** Adds the proof to the report and returns it as the report has it, compared with the other endpoints. */
+    private Proof add(Proof proof, List<List<UsedGraph>> graphs) {
+        report.addProof(proof, graphs);
+        return report.proofs().stream().filter(p -> p.endpoint().equals(proof.endpoint())).findFirst().orElse(proof);
+    }
+
+    /** Remembers a graph that did harm, if nothing else that was switched on can have done it. */
+    private void blame(List<Change> changes, String endpoint, String what) {
+        List<Change> graphs = changes.stream().filter(c -> c.graph() != null).toList();
+        if (graphs.size() == 1 && changes.stream().noneMatch(c -> c.batchSize() > 0)) {
+            Trial.Graph graph = graphs.get(0).graph();
+            Set<String> lists = pathsWithLists(graph);
+            report.graphBroke(graphs.get(0).method(), lists.isEmpty() ? graph.paths() : lists, endpoint, what);
+        }
+    }
+
+    private Set<String> pathsWithLists(Trial.Graph graph) {
+        return graph.paths().stream().filter(p -> !lists(graph.entity(), p).isEmpty())
+                .collect(Collectors.toCollection(TreeSet::new));
+    }
+
+    /**
+     * More to try where a plan with a graph did harm: the same plan with only the to-one associations in its
+     * graphs. Joining those never multiplies rows.
+     */
+    private List<List<Change>> withoutLists(List<List<Change>> plans, Map<List<Change>, Result> results, Result before) {
+        List<List<Change>> more = new ArrayList<>();
+        for (List<Change> plan : plans) {
+            String rejected = rejection(results.get(plan), before, true);
+            if (rejected == null || rejected.equals(SAVES_NOTHING)) {
+                continue;
+            }
+            List<Change> less = new ArrayList<>();
+            for (Change c : plan) {
+                Set<String> paths = c.graph() == null ? Set.of() : new TreeSet<>(c.graph().paths());
+                if (c.graph() == null) {
+                    less.add(c);
+                } else if (paths.removeAll(pathsWithLists(c.graph())) && !paths.isEmpty()) {
+                    less.add(graph(c.method(), c.graph().entity(), paths));
+                } else if (!paths.isEmpty()) {
+                    less.add(c);
+                }
+            }
+            if (!less.isEmpty() && !plans.contains(less) && !more.contains(less)) {
+                more.add(less);
+            }
+        }
+        return more;
+    }
+
+    private static Change graph(String method, String entity, Set<String> paths) {
+        return new Change("@EntityGraph(attributePaths = " + named(paths) + ") on " + method, method,
+                new Trial.Graph(entity, paths), 0);
     }
 
     private Result send(Sample sample, List<Change> changes) {
@@ -280,7 +342,7 @@ final class Prover {
         if (result.run().entities() > needed * (1 + SPARE_ENTITIES)) {
             return "loads " + result.run().entities() + " entities where the request needs " + needed;
         }
-        return result.run().statements() >= before.run().statements() ? "saves nothing" : null;
+        return result.run().statements() >= before.run().statements() ? SAVES_NOTHING : null;
     }
 
     /** The fewest queries, then the fewest changes, then the fewest entities. */
@@ -357,8 +419,7 @@ final class Prover {
                 }
             }
             if (!paths.isEmpty()) {
-                changes.add(new Change("@EntityGraph(attributePaths = " + named(paths) + ") on " + method, method,
-                        new Trial.Graph(entity, paths), 0));
+                changes.add(graph(method, entity, paths));
             }
         });
         return changes;
@@ -398,16 +459,5 @@ final class Prover {
             }
         }
         return emf.getMetamodel().getEmbeddables().stream().filter(e -> e.getJavaType() == type).findFirst().orElse(null);
-    }
-
-    private List<String> alsoAffects(List<Change> best, Watch watch) {
-        List<String> affected = new ArrayList<>();
-        for (Change change : best) {
-            if (change.graph() != null) {
-                affected.addAll(report.callersThatDontRead(change.method(), change.graph().entity(),
-                        change.graph().paths(), watch.endpoint()));
-            }
-        }
-        return affected.stream().distinct().limit(5).toList();
     }
 }
