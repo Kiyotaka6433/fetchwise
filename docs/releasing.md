@@ -27,6 +27,13 @@
    ./gradlew -Prelease "-Psigning.gnupg.executable=C:/Program Files/Git/usr/bin/gpg.exe" :starter:centralBundle
    ```
 
+   If gpg says that `keyboxd` is "probably not installed", it can't find Git's libraries. Run this in the same window
+   and try again:
+
+   ```powershell
+   $env:Path += ";C:\Program Files\Git\usr\bin"
+   ```
+
    With more than one key on the computer, add `-Psigning.gnupg.keyName=FINGERPRINT`, or gpg may pick the wrong one.
 
 3. Upload `starter/build/fetchwise-VERSION-central.zip` under *Publish Component*, wait for the
