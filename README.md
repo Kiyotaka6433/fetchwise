@@ -232,6 +232,10 @@ owner's page, where two visits fall on the same day. PetClinic sorts visits by d
 two lines can swap. That happened in at most 5 of 1500 responses, with and without
 fetchwise, and the saved pages contain the same lines.
 
+The tables below are for 0.4.0. Version 0.3.0 needed 5.23 statements on Conduit and 3.34 on PetClinic: what changed is
+how fetchwise checks whether a prefetch is still needed, which now costs one query. That helps where a page
+has many owners, and makes no difference on PetClinic.
+
 ### Conduit (RealWorld API, JSON)
 
 | Policy | Statements / request | vs LAZY | Extra rows loaded vs LAZY |
@@ -239,10 +243,10 @@ fetchwise, and the saved pages contain the same lines.
 | EAGER (as shipped) | 26.22 | +25% | +8.6 |
 | LAZY | 20.98 | | |
 | `default_batch_fetch_size=16` | 4.78 | −77% | +4.7 |
-| fetchwise, per call site (AutoFetch-style counting) | 5.57 | −73% | +9.6 |
-| **fetchwise, per call site and endpoint** | **5.23** | **−75%** | **+0.0** |
-| fetchwise, learned model | 5.23 | −75% | +0.0 |
-| fetchwise per endpoint + batch size 16 | 4.28 | −80% | +4.4 |
+| fetchwise, per call site (AutoFetch-style counting) | 5.27 | −75% | +10.3 |
+| **fetchwise, per call site and endpoint** | **4.55** | **−78%** | **+0.0** |
+| fetchwise, learned model | 4.55 | −78% | +0.0 |
+| fetchwise per endpoint + batch size 16 | 4.30 | −80% | +4.4 |
 
 ### PetClinic (server-rendered HTML)
 
@@ -252,27 +256,31 @@ fetchwise, and the saved pages contain the same lines.
 | **As shipped** (EAGER + `default_batch_fetch_size=16`) | **3.16** | **−47%** | **+22.7** |
 | LAZY | 5.92 | | |
 | `default_batch_fetch_size=16` | 3.70 | −37% | +1.2 |
-| fetchwise, per call site (AutoFetch-style counting) | 3.43 | −42% | +0.9 |
-| **fetchwise, per call site and endpoint** | **3.34** | **−44%** | **+0.8** |
-| fetchwise, learned model | 3.34 | −44% | +0.8 |
-| fetchwise per endpoint + batch size 16 | 3.27 | −45% | +1.2 |
+| fetchwise, per call site (AutoFetch-style counting) | 3.39 | −43% | +0.3 |
+| **fetchwise, per call site and endpoint** | **3.35** | **−43%** | **+0.8** |
+| fetchwise, learned model | 3.34 | −44% | +1.1 |
+| fetchwise per endpoint + batch size 16 | 3.30 | −44% | +1.2 |
 
 PetClinic's authors already tuned its fetching by hand, and that plan issues the fewest statements.
 It does so by loading 2.3 times the rows LAZY needs: every owner on a list page comes with all its
-pets' visits and types, which the page never shows. fetchwise with batching on gets within 4% of
+pets' visits and types, which the page never shows. fetchwise with batching on gets within 5% of
 its statement count while loading about one extra row per request.
 
 ### On other data and traffic
 
-The tables above come from one random seed, which decides both the data and the requests. With two
-seeds that were never used while building fetchwise, and nothing else changed:
+The tables above come from one random seed, which decides both the data and the requests. With four other
+seeds and nothing else changed (303 and 404 were first used after the change in 0.4.0 was finished):
 
 | App, seed | LAZY | `default_batch_fetch_size=16` | **fetchwise, per call site and endpoint** | Extra rows, fetchwise |
 |---|---:|---:|---:|---:|
-| Conduit, 101 | 21.88 | 4.80 (−78%) | **5.36 (−75%)** | +0.0 |
-| Conduit, 202 | 22.47 | 4.84 (−78%) | **5.30 (−76%)** | +0.0 |
-| PetClinic, 101 | 5.77 | 3.70 (−36%) | **3.34 (−42%)** | +0.5 |
-| PetClinic, 202 | 5.74 | 3.71 (−35%) | **3.35 (−42%)** | +0.8 |
+| Conduit, 101 | 21.88 | 4.80 (−78%) | **4.52 (−79%)** | +0.0 |
+| Conduit, 202 | 22.47 | 4.84 (−78%) | **4.55 (−80%)** | +0.0 |
+| Conduit, 303 | 21.57 | 4.76 (−78%) | **4.51 (−79%)** | +0.0 |
+| Conduit, 404 | 22.18 | 4.83 (−78%) | **4.56 (−79%)** | +0.0 |
+| PetClinic, 101 | 5.77 | 3.70 (−36%) | **3.33 (−42%)** | +0.6 |
+| PetClinic, 202 | 5.74 | 3.71 (−35%) | **3.34 (−42%)** | +0.8 |
+| PetClinic, 303 | 5.82 | 3.70 (−36%) | **3.33 (−43%)** | +0.1 |
+| PetClinic, 404 | 5.79 | 3.68 (−36%) | **3.31 (−43%)** | +0.8 |
 
 Statements per request over 3000 measured requests on H2. No response differed from LAZY's and fetchwise
 logged no errors. These are still the same two applications: the runs show that the result does not depend
@@ -315,89 +323,68 @@ Commits used: blog `4600a86`, Twitter `2564857`, petclinic-rest `476026a`
 
 ### Latency on PostgreSQL
 
-Three runs per app, each with 3000 warm-up and 1500 measured requests per policy, and the policy
-order changed every time ([`bench/postgres-repeats.sh`](bench/postgres-repeats.sh)). One request in
-flight, PostgreSQL 16.4 in Docker on the same Windows laptop. The tables give the median and range of
-all three runs.
-
-The conditions were not equal. Runs 1 and 2 were on battery. Run 3 was cut off when the laptop went
-to sleep, and its repeat was on mains power, where most policies were faster. That widens the ranges
-below, so the claims rest on comparing policies within the same run.
+Three runs per app with 0.4.0's prefetching, each with 3000 warm-up and 1500 measured requests per policy, in a
+different policy order every time. One request in flight, PostgreSQL 16.4 in Docker on the same Windows
+laptop. The tables give the median and range of the three runs.
 
 **Conduit**
 
 | Policy | p50 ms, median (range) | p95 ms, median (range) |
 |---|---:|---:|
-| EAGER (as shipped) | 26.9 (22.8–29.1) | 148.0 (121.0–157.3) |
-| LAZY | 38.5 (33.3–46.4) | 113.2 (103.1–163.1) |
-| LAZY, with fetchwise only watching | 38.6 (34.8–43.2) | 118.3 (115.1–141.8) |
-| `default_batch_fetch_size=16` | 16.3 (15.6–17.8) | 28.4 (26.6–45.4) |
-| fetchwise, per call site | 18.8 (15.4–19.0) | 35.8 (25.2–37.5) |
-| **fetchwise, per call site and endpoint** | 17.7 (13.8–21.1) | 37.6 (24.8–43.6) |
-| fetchwise per endpoint + batch size 16 | 16.0 (14.9–16.7) | 28.7 (24.9–29.8) |
+| LAZY | 32.3 (29.2–40.4) | 99.5 (86.9–126.5) |
+| `default_batch_fetch_size=16` | 13.1 (11.6–14.6) | 20.4 (18.8–24.8) |
+| **fetchwise, per call site and endpoint** | 13.1 (12.6–15.7) | 21.8 (21.2–27.7) |
+| fetchwise per endpoint + batch size 16 | 13.7 (12.6–15.4) | 21.6 (20.5–27.8) |
 
 **PetClinic**
 
 | Policy | p50 ms, median (range) | p95 ms, median (range) |
 |---|---:|---:|
-| As shipped (EAGER + batch size 16) | 13.9 (13.8–15.9) | 65.8 (51.6–67.5) |
-| LAZY | 23.9 (18.5–25.3) | 65.9 (44.4–71.5) |
-| LAZY, with fetchwise only watching | 25.4 (18.5–26.5) | 68.9 (43.0–82.9) |
-| `default_batch_fetch_size=16` | 16.5 (15.0–18.3) | 51.1 (41.1–59.0) |
-| fetchwise, per call site | 16.1 (11.8–17.4) | 50.1 (34.1–68.7) |
-| **fetchwise, per call site and endpoint** | 15.6 (12.3–16.9) | 52.3 (36.4–56.3) |
-| fetchwise per endpoint + batch size 16 | 17.1 (11.6–17.3) | 61.2 (33.1–65.4) |
+| LAZY | 17.7 (17.2–21.3) | 31.2 (29.0–35.1) |
+| `default_batch_fetch_size=16` | 11.8 (9.8–11.9) | 22.1 (17.2–22.5) |
+| **fetchwise, per call site and endpoint** | 11.1 (10.5–12.5) | 23.2 (21.1–26.7) |
+| fetchwise per endpoint + batch size 16 | 10.7 (9.3–12.9) | 21.7 (18.2–25.9) |
 
-"Only watching" (`OBSERVE`) sends exactly the statements LAZY does, so the gap between those two is
-mostly noise plus fetchwise's overhead. Within a run their medians differed by up to 3.1 ms on
-Conduit and 1.5 ms on PetClinic. Smaller gaps than that between other policies mean nothing.
+Compared within the same run, since the laptop itself was faster in some runs than in others:
 
-- **fetchwise was faster than LAZY in every run**: 54 to 59% lower at the median on Conduit and 29 to
-  38% on PetClinic. At p95 it was 67 to 76% lower on Conduit. On PetClinic it was 15 to 27% lower at
-  p95, but there LAZY and `OBSERVE` differed by up to 16%, so that figure is weak.
-- **fetchwise was faster than EAGER on Conduit in every run**: 27 to 39% lower at the median and 72 to
-  80% lower at p95.
-- **Endpoint context made no measurable difference to latency.** Counting per endpoint against
-  counting per call site, the faster one changed between runs on both apps, and the medians were never
-  more than 2.1 ms apart. The benefit shows in statements and rows, not in time.
-- **fetchwise was not clearly faster than batch fetching.** On Conduit it was slower at the median in
-  two runs and faster in one. On PetClinic it was faster in all three, by 0.9 to 2.7 ms, which is too
-  close to the noise to claim.
-- **fetchwise against PetClinic's own tuning is also undecided**: slower at the median in both battery
-  runs, faster in the mains run.
+- **fetchwise was faster than LAZY in every run**: 55 to 61% lower at the median on Conduit and 37 to 41% on
+  PetClinic. At p95 it was 76 to 78% lower on Conduit and 24 to 27% on PetClinic.
+- **It is not faster than batch fetching.** On Conduit it was slower at the median in all three runs, by up to 9%, although
+  it sends fewer statements. On PetClinic it was 6 and 12% faster in two runs and 27% slower in one. In that one a page
+  that runs no query at all was slower too, so the order of the policies decided part of the gap.
+- **Fewer statements is not the same as less time.** If one property is all you want, set
+  `default_batch_fetch_size`.
 
-An earlier single run is not used here: LAZY and `OBSERVE` came out 11 ms apart on Conduit, so it could
-not separate the policies. Its files are kept for their statement counts and response checks.
+An older set of three runs, with 0.3.0, also has the apps as shipped and `OBSERVE`. There fetchwise was 27 to 39% faster
+than Conduit's own EAGER mappings at the median, and against PetClinic's hand-tuned plan it was slower in two runs and
+faster in one. `OBSERVE` and LAZY send the same statements and still differed by up to 3.1 ms, so smaller gaps mean nothing.
 
-Full tables, per endpoint and over time: [`bench/results/postgres-runs/`](bench/results/postgres-runs/)
-for latency, [`bench/results/`](bench/results/) for the rest.
+Full tables, per endpoint and over time: [`postgres-runs-2026-12-23`](bench/results/postgres-runs-2026-12-23/) for these
+runs, [`postgres-runs`](bench/results/postgres-runs/) for the older ones, and [`bench/results/`](bench/results/) for the rest.
 
 ### What the numbers say, honestly
 
 - **Batch fetching alone gets most of the way.** One Hibernate property cuts statements by 77% on
   Conduit and 37% on PetClinic. Any tool in this space has to be measured against that, not
   against plain LAZY.
-- **fetchwise gets about as far without over-fetching.** On Conduit the endpoint-aware policies
-  load exactly the rows LAZY loads while cutting statements 75%. On PetClinic they beat batch
-  fetching (3.34 against 3.70) and come close to the hand-tuned plan with under a twentieth of
-  its extra rows.
-- **Combined with batch fetching, fetchwise saves 10 to 12% more statements** than batch fetching
-  alone (Conduit 4.28 against 4.78, PetClinic 3.27 against 3.70).
+- **fetchwise sends a little less, without over-fetching.** 5% fewer statements than batch fetching on Conduit (4.55
+  against 4.78) and 9% fewer on PetClinic (3.35 against 3.70). On Conduit it loads exactly the rows LAZY loads.
+  On PetClinic it comes close to the hand-tuned plan with under a twentieth of its extra rows.
+- **Combined with batch fetching, it saves 10 to 11% of the statements** that batch fetching alone needs
+  (Conduit 4.30 against 4.78, PetClinic 3.30 against 3.70).
 - **It does not beat a good hand-written plan on statements.** PetClinic's owner page costs 3
   statements with fetchwise and 2 as shipped, because an EAGER join loads owner and pets in one
   query, while fetchwise prefetches after the root query returns. The hand-written plan pays for
   that on the edit pages, which load pets and visits they never show.
 - **The gain over AutoFetch-style counting comes from endpoint context, not from the model.** The
-  learned model and the per-endpoint counter end up with the same statement counts on both apps.
+  learned model and the per-endpoint counter end up within 0.01 statements of each other on both apps.
   The model only matters when the same call site and endpoint behave differently depending on who calls it.
   `ConditionalUsageTest` shows such a case: there, the counter prefetches for both callers and the
   model only for the one that reads the association.
 
-So the claim is narrow. On statements, endpoint-aware counting comes close to batch fetching on one
-app and beats it on the other, with less over-fetching on both. Combined with batch fetching it
-saves another 10 to 12%, and it gets close to a hand-tuned plan without hand-tuning. On latency it
-clearly beats plain LAZY, and these runs can't separate it from batch fetching. It is not "machine
-learning beats the baseline".
+So the claim is narrow. On statements, endpoint-aware counting beats batch fetching by a little on both apps, with
+less over-fetching, and gets close to a hand-tuned plan without hand-tuning. On latency it clearly beats
+plain LAZY and does not beat batch fetching. It is not "machine learning beats the baseline".
 
 ## How it works
 

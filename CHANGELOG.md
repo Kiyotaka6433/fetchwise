@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0, 24 December 2026
 
 - **It tries the fixes for you.** With `fetchwise.prove=true` in `OBSERVE` mode, a `GET` request that ran N+1 queries is sent
   to the application again with each fix switched on. The report and the page show the queries each one leaves, and turn
