@@ -52,6 +52,12 @@ public class FetchwiseProperties {
      */
     private List<String> applicationPackages = new ArrayList<>();
 
+    /**
+     * In OBSERVE mode, replay a GET request that ran N+1 queries with the fix switched on, and report what
+     * the fix really does. For development and tests: the request runs a few more times.
+     */
+    private boolean prove = false;
+
     private final Dashboard dashboard = new Dashboard();
 
     /** The page at {@code /fetchwise/}. */
@@ -80,6 +86,8 @@ public class FetchwiseProperties {
     }
 
     public Dashboard getDashboard() { return dashboard; }
+    public boolean isProve() { return prove; }
+    public void setProve(boolean prove) { this.prove = prove; }
     public Mode getMode() { return mode; }
     public void setMode(Mode mode) { this.mode = mode; }
     public double getExploration() { return exploration; }

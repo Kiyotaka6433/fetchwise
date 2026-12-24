@@ -4,10 +4,12 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.hibernate.Version;
 
@@ -31,6 +33,7 @@ public final class FetchwiseReport {
 
     private final Map<Key, Stats> stats = new ConcurrentHashMap<>();
     private final Map<RepeatKey, Stats> repeats = new ConcurrentHashMap<>();
+    private final Map<String, Proof> proofs = new ConcurrentHashMap<>();
 
     /**
      * @param collections how many of the path's hops are collections
@@ -70,6 +73,9 @@ public final class FetchwiseReport {
      * on the call that brings its uses to {@code announceAt}, and null otherwise.
      */
     Finding add(Key key, boolean used, long queries, int announceAt) {
+        if (used) {
+            Watch.saw(key, queries);
+        }
         Stats s = statsFor(stats, key);
         if (s == null) {
             return null;
@@ -86,6 +92,7 @@ public final class FetchwiseReport {
      * @param varied  whether their arguments differed
      */
     Finding addRepeats(RepeatKey key, long queries, boolean varied, int announceAt) {
+        Watch.saw(key, queries, varied);
         Stats s = statsFor(repeats, key);
         if (s == null) {
             return null;
@@ -194,6 +201,37 @@ public final class FetchwiseReport {
                 .toList();
     }
 
+    void addProof(Proof proof) {
+        proofs.put(proof.endpoint(), proof);
+    }
+
+    /**
+     * What the fixes did when requests with N+1 queries were replayed, by endpoint. Empty unless
+     * {@code fetchwise.prove=true}.
+     */
+    public List<Proof> proofs() {
+        return new TreeMap<>(proofs).values().stream().toList();
+    }
+
+    /** Callers of this method, other than on this endpoint, that mostly leave one of the paths alone. */
+    List<String> callersThatDontRead(String repositoryMethod, String entity, Set<String> paths, String endpoint) {
+        return stats.entrySet().stream()
+                .filter(e -> e.getKey().repositoryMethod().equals(repositoryMethod) && e.getKey().entity().equals(entity)
+                        && paths.contains(e.getKey().path()) && !e.getKey().endpoint().equals(endpoint))
+                .filter(e -> {
+                    synchronized (e.getValue()) {
+                        return 2 * e.getValue().used < e.getValue().calls;
+                    }
+                })
+                .map(e -> {
+                    String at = readable(e.getKey().endpoint());
+                    return (at.equals("none") ? withoutLambda(e.getKey().calledFrom()) : at) + " calls "
+                            + repositoryMethod + " too and doesn't read " + entity + "." + e.getKey().path()
+                            + "; give it a method of its own";
+                })
+                .distinct().sorted().toList();
+    }
+
     private static String withoutLine(String calledFrom) {
         return calledFrom.replaceFirst(":-?\\d+$", "");
     }
@@ -202,6 +240,7 @@ public final class FetchwiseReport {
     public void reset() {
         stats.clear();
         repeats.clear();
+        proofs.clear();
     }
 
     private static Finding finding(Key key, Stats s) {
@@ -271,9 +310,11 @@ public final class FetchwiseReport {
         if (findings.isEmpty()) {
             return "fetchwise report: no N+1 queries seen";
         }
+        String line = System.lineSeparator();
+        String tried = proofs().stream().map(p -> line + p).collect(Collectors.joining());
         return "fetchwise report: " + findings.size()
                 + (findings.size() == 1 ? " N+1 query pattern" : " N+1 query patterns")
-                + System.lineSeparator() + numbered(findings);
+                + line + numbered(findings) + (tried.isEmpty() ? "" : line + "Fixes tried on real requests:" + tried);
     }
 
     static String numbered(List<Finding> findings) {

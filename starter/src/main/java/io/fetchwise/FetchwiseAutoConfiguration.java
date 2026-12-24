@@ -7,11 +7,15 @@ import io.fetchwise.predict.CountingPredictor;
 import io.fetchwise.predict.DecisionRule;
 import io.fetchwise.predict.LogisticPredictor;
 import io.fetchwise.predict.Predictor;
+import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import org.aopalliance.intercept.MethodInterceptor;
 import org.aopalliance.intercept.MethodInvocation;
 import java.util.List;
+import org.hibernate.cfg.AvailableSettings;
+import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.BeanFactory;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.ObjectProvider;
@@ -29,6 +33,7 @@ import org.springframework.context.annotation.Lazy;
 import org.springframework.core.env.Environment;
 import org.springframework.data.repository.core.support.RepositoryFactoryBeanSupport;
 import org.springframework.orm.jpa.AbstractEntityManagerFactoryBean;
+import org.springframework.util.ClassUtils;
 
 /** Wires fetchwise into every Spring Data repository. Turn it off with {@code fetchwise.enabled=false}. */
 @AutoConfiguration(afterName = {
@@ -82,6 +87,9 @@ public class FetchwiseAutoConfiguration {
         if (packages.isEmpty() && AutoConfigurationPackages.has(beanFactory)) {
             packages = AutoConfigurationPackages.get(beanFactory);
         }
+        if (properties.isProve() && properties.getMode() == FetchwiseProperties.Mode.OBSERVE) {
+            EntityCounter.install(emf);
+        }
         return new RepositoryCallInterceptor(emf, properties, new EntityModel(emf, properties.getMaxDepth()),
                 new Prefetcher(emf.getPersistenceUnitUtil()), predictor,
                 new DecisionRule(properties.getWasteCost(), batch, properties.getConfidence()), new ContextResolver(packages),
@@ -126,6 +134,46 @@ public class FetchwiseAutoConfiguration {
                 return bean;
             }
         };
+    }
+
+    /**
+     * With {@code fetchwise.prove=true}, gives the repositories an entity manager that can try an entity
+     * graph, and has Hibernate show each statement to {@link TrialInspector}.
+     */
+    @Bean
+    static BeanPostProcessor fetchwiseTrialHook(Environment environment) {
+        return new BeanPostProcessor() {
+            @Override
+            public Object postProcessBeforeInitialization(Object bean, String beanName) {
+                if (bean instanceof AbstractEntityManagerFactoryBean factory && proves(environment)) {
+                    factory.getJpaPropertyMap().compute(AvailableSettings.STATEMENT_INSPECTOR,
+                            (name, own) -> new TrialInspector(inspector(own, factory.getBeanClassLoader())));
+                }
+                return bean;
+            }
+
+            @Override
+            public Object postProcessAfterInitialization(Object bean, String beanName) {
+                return bean instanceof EntityManager em && proves(environment) ? TrialEntityManager.wrap(em) : bean;
+            }
+        };
+    }
+
+    /** Hibernate takes an object, a class or the name of one. */
+    private static StatementInspector inspector(Object own, ClassLoader loader) {
+        if (own == null || own instanceof StatementInspector) {
+            return (StatementInspector) own;
+        }
+        Class<?> type = own instanceof Class<?> c ? c : ClassUtils.resolveClassName(own.toString(), loader);
+        return (StatementInspector) BeanUtils.instantiateClass(type);
+    }
+
+    /** Read from the environment, because the settings bean does not exist yet when this is needed. */
+    static boolean proves(Environment environment) {
+        Binder binder = Binder.get(environment);
+        return binder.bind("fetchwise.prove", Boolean.class).orElse(false)
+                && binder.bind("fetchwise.mode", FetchwiseProperties.Mode.class).orElse(null)
+                        == FetchwiseProperties.Mode.OBSERVE;
     }
 
     /** In OBSERVE mode, logs the whole report when the application stops. */

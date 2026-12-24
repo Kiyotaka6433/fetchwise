@@ -321,6 +321,11 @@ public final class Fixture {
             return em.createQuery("select min(a.id) from Author a", Long.class).getSingleResult();
         }
 
+        @Transactional(readOnly = true)
+        public long firstPublisherId() {
+            return em.createQuery("select min(p.id) from Publisher p", Long.class).getSingleResult();
+        }
+
         /** No transaction and no open-in-view: the results come back detached. */
         public int detachedNames() {
             return authors.findAll().stream().mapToInt(a -> a.name.length()).sum();

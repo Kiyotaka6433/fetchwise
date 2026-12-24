@@ -90,6 +90,10 @@ public final class RepositoryCallInterceptor {
         }
         // Checked before the call: only a session that outlives this call can lazy-load later.
         EntityManager em = boundEntityManager();
+        Trial trial = Trial.current();
+        if (trial != null) {
+            return trial.call(repository, invocation, em); // and nothing of it goes into the report
+        }
         if (em == null) {
             metrics.skippedNoSession.incrementAndGet();
             if (repeated == null) {
@@ -362,6 +366,11 @@ public final class RepositoryCallInterceptor {
         if (model.entityName(Hibernate.getClass(o)).isPresent()) {
             roots.add(o);
         }
+    }
+
+    /** The batch size of the application's lazy loads, 1 for none. */
+    int lazyBatchSize() {
+        return rule.lazyBatchSize();
     }
 
     /** Sessions and requests that are still running, so the report may not be complete. */
