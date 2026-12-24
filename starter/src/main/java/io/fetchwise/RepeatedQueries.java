@@ -3,15 +3,20 @@ package io.fetchwise;
 import io.fetchwise.FetchwiseReport.Finding;
 import io.fetchwise.context.ContextResolver;
 import io.fetchwise.context.ContextResolver.Caller;
+import java.lang.StackWalker.StackFrame;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 import org.aopalliance.intercept.MethodInvocation;
@@ -148,19 +153,22 @@ final class RepeatedQueries {
     void statement(Session bound, String sql) {
         long start = System.nanoTime();
         try {
-            DirectQuery.Reason reason = new DirectQuery.Reason();
-            Caller caller = resolver.callerUnless(RepositoryCallInterceptor.class, reason::look);
-            DirectQuery kind = reason.kind();
-            if (caller == null || kind == null || kind == DirectQuery.QUERY && caller.frames().isEmpty()
-                    || OFFSET.matcher(sql).find()) {
+            Group request = requestGroup();
+            if (request == null && bound == null) {
                 return;
             }
-            Group group = requestGroup();
-            if (group == null && bound != null) {
-                group = opened(bound).group;
+            Group group = request != null ? request : opened(bound).group;
+            if (group.covered.contains(sql)) {
+                return;
             }
-            if (group != null) {
-                group.add(caller, kind, sql);
+            DirectQuery.Reason reason = new DirectQuery.Reason();
+            List<StackFrame> frames = resolver.callersUnless(RepositoryCallInterceptor.class, reason::look,
+                    () -> group.wants(reason.kind()));
+            if (frames != null && group.wants(reason.kind())
+                    && !(reason.kind() == DirectQuery.QUERY && frames.isEmpty())) {
+                group.add(frames, reason.kind(), sql);
+            } else {
+                group.covered.add(sql);
             }
         } catch (RuntimeException e) {
             metrics.errors.incrementAndGet();
@@ -192,8 +200,21 @@ final class RepeatedQueries {
         @Override public int hashCode() { return System.identityHashCode(attributes); }
     }
 
-    /** One line of the application causing one statement without a repository, in one request. */
-    private record DirectSite(DirectQuery kind, String sql, String frame, String endpoint, Request request) {
+    /** A chain of callers causing one statement without a repository. */
+    private record DirectSite(DirectQuery kind, String sql, List<Place> callers) {
+    }
+
+    /** One instruction of the application, which is cheaper to read from the stack than its line. */
+    private record Place(String type, String method, int instruction) {
+    }
+
+    private static final class DirectCalls {
+        final Caller caller;
+        int queries;
+
+        DirectCalls(Caller caller) {
+            this.caller = caller;
+        }
     }
 
     private static final class Calls {
@@ -275,8 +296,9 @@ final class RepeatedQueries {
     /** The calls of one request, or of one session outside a request. Several threads may serve a request. */
     private final class Group {
         private final Map<Site, Calls> calls = new HashMap<>();
-        /** How often each statement ran, per chain of callers. */
-        private final Map<DirectSite, Map<List<String>, Integer>> direct = new HashMap<>();
+        private final Map<DirectSite, DirectCalls> direct = new HashMap<>();
+        /** SQL that needs no second look: walking the stack costs more than the rest of the bookkeeping. */
+        private final Set<String> covered = ConcurrentHashMap.newKeySet();
 
         synchronized void add(Caller caller, Class<?> repository, Method method, Object[] arguments) {
             List<String> frames = caller.frames();
@@ -286,20 +308,38 @@ final class RepeatedQueries {
             calls.computeIfAbsent(site, s -> new Calls(arguments.clone())).add(arguments, frames);
         }
 
-        synchronized void add(Caller caller, DirectQuery kind, String sql) {
-            List<String> frames = caller.frames();
-            direct.computeIfAbsent(new DirectSite(kind, sql, frames.isEmpty() ? "?" : frames.get(0), caller.endpoint(),
-                    new Request(caller.request())), s -> new HashMap<>()).merge(frames, 1, Integer::sum);
+        /** Entities that came from a repository have their lazy loads reported by association. */
+        synchronized boolean wants(DirectQuery kind) {
+            return kind != null && !(kind == DirectQuery.LAZY && !calls.isEmpty());
         }
 
-        private void reportDirect(DirectSite site, Map<List<String>, Integer> byCallers) {
-            // Entities that came from a repository have their lazy loads reported by association.
-            if (site.kind() == DirectQuery.LAZY && !calls.isEmpty()) {
-                return;
+        synchronized void add(List<StackFrame> frames, DirectQuery kind, String sql) {
+            List<Place> places = new ArrayList<>(frames.size());
+            for (StackFrame f : frames) {
+                places.add(new Place(f.getClassName(), f.getMethodName(), f.getByteCodeIndex()));
             }
-            int loop = byCallers.values().stream().filter(n -> n >= REPEATS).mapToInt(n -> n).sum();
-            announce(report.addRepeats(new FetchwiseReport.RepeatKey(site.kind().describe(site.sql()), site.frame(),
-                    site.endpoint(), site.kind()), loop, site.sql().contains("?"), announceAt));
+            direct.computeIfAbsent(new DirectSite(kind, sql, places), s -> new DirectCalls(resolver.caller(frames)))
+                    .queries++;
+        }
+
+        /** Adds up the chains of callers that end in the same line. */
+        private void reportDirect() {
+            Map<FetchwiseReport.RepeatKey, Integer> loops = new LinkedHashMap<>();
+            Set<FetchwiseReport.RepeatKey> varied = new HashSet<>();
+            direct.forEach((site, c) -> {
+                if (!wants(site.kind())) {
+                    return; // the repository was called later
+                }
+                List<String> frames = c.caller.frames();
+                var key = new FetchwiseReport.RepeatKey(site.kind().describe(site.sql()),
+                        frames.isEmpty() ? "?" : frames.get(0), c.caller.endpoint(), site.kind());
+                boolean loop = c.queries >= REPEATS && !OFFSET.matcher(site.sql()).find();
+                loops.merge(key, loop ? c.queries : 0, Integer::sum);
+                if (loop && site.sql().contains("?")) {
+                    varied.add(key);
+                }
+            });
+            loops.forEach((key, queries) -> announce(report.addRepeats(key, queries, varied.contains(key), announceAt)));
         }
 
         private void announce(Finding found) {
@@ -313,7 +353,7 @@ final class RepeatedQueries {
             try {
                 calls.forEach((site, c) -> announce(report.addRepeats(new FetchwiseReport.RepeatKey(
                         site.repositoryMethod(), site.frame(), site.endpoint()), c.repeated(), c.valuesDiffer, announceAt)));
-                direct.forEach(this::reportDirect);
+                reportDirect();
             } catch (RuntimeException e) {
                 metrics.errors.incrementAndGet();
                 log.warn("fetchwise could not report repeated queries", e);

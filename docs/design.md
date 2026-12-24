@@ -90,6 +90,11 @@ repository call ──► interceptor ──► real query ──► roots (enti
 - **The model is pure Java** (no ONNX and no Python). The model is tiny and trains online, so a second runtime would add nothing.
 - **Prefetch runs after the query.** Plans are applied as follow-up id-IN queries rather than by injecting entity graphs into Spring Data's query creation. This works the same for derived queries, `@Query` methods and paging.
 
+- **Fixes are tried by replaying the request.** With `fetchwise.prove=true`, a request with N+1 queries is sent again over HTTP to the same port. A secret header, new at each start, marks it, and a thread-local `Trial` switches the fixes on for that thread. An entity graph is set as the same query hint that `@EntityGraph` sets, a batch size is set on the session, and a query to run once is answered from the first result.
+- **What counts as proven.** The order is: unchanged, each plan, the best plan with one change left out at a time, unchanged again. If the two unchanged runs differ in queries or entities, nothing is proven. If only their responses differ, responses are not compared and the report says so. The best plan has the fewest queries, then the fewest changes, then the fewest entities.
+- **A replay may only read.** A Hibernate `StatementInspector` refuses anything but a select while a trial runs, and remembers which normal requests wrote, so that those are never replayed. It cannot see SQL that doesn't go through Hibernate.
+- **SQL without a repository is found from the stack.** The same inspector looks at each reading statement in `OBSERVE` mode. If a repository call comes before any application code, that call is already counted. Otherwise the frames of Hibernate tell a query from a lazy or an EAGER load.
+
 ## Known limits (stated up front)
 
 - EAGER associations are loaded during the repository call, so nothing can be prefetched for them. In

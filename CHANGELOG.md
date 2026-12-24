@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **It tries the fixes for you.** With `fetchwise.prove=true` in `OBSERVE` mode, a `GET` request that ran N+1 queries is sent
+  to the application again with each fix switched on. The report and the page show the queries each one leaves, and turn
+  down a fix that changes the response, loads many more entities or saves nothing.
+- **Loops without a repository are reported**, as a new kind of finding, `REPEATED_SQL`: queries and `find` calls on the
+  `EntityManager`, and associations loaded one by one on the entities they return.
+- **Fixed: wrong advice for a list inside an embeddable on a paged query.** The report suggested an entity graph. With
+  Hibernate 7.4 the page then came back with results missing. It now suggests a batch size.
 - **Checking whether a prefetch is still needed costs one query instead of the whole N+1.** Now and then
   fetchwise has to find out if the application still reads what it loads ahead. It used to skip the
   prefetch for that request, which brought all its extra queries back. Now it holds back a single owner

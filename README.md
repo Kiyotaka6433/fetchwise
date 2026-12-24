@@ -2,11 +2,13 @@
 
 [![build](https://github.com/Kiyotaka6433/fetchwise/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Kiyotaka6433/fetchwise/actions/workflows/ci.yml)
 
-**Finds the repeated database queries that slow down Spring Boot apps, and tells you how to fix each one.**
+**Finds the repeated database queries that slow down Spring Boot apps, tries the fixes on your own requests, and
+shows what each one really saves.**
 
 A page that lists 20 owners often asks the database for each owner's pets one by one: 21 queries where
 2 would do. This is called the N+1 problem, and it is easy to write and hard to notice. fetchwise
-watches a running application, names the page and the method that cause it, and suggests the fix. If you
+watches a running application and names the page and the method that cause it. It can then replay the same
+request with each fix switched on, before you change any code, and tell you which one works. If you
 would rather not fix it by hand, it can also load the missing data ahead of time itself, learning what
 each endpoint really reads.
 
@@ -45,17 +47,66 @@ fetchwise report: 9 N+1 query patterns
     fix: run it once and pass the result on, or cache it with @Cacheable
 ```
 
-The report covers two kinds of N+1:
+The report covers three kinds of N+1:
 
 - **An association loaded piece by piece** after a repository call, like findings 1 to 4.
 - **A repository method called in a loop**, like finding 6: one line that runs at least three queries in
   one request, either the same query again or one query per value, such as `findById(id)` for each id.
   A call that the persistence context or a cache answered is not counted.
+- **The same SQL again and again without a repository**, since 0.4.0: a query or a `find` on the
+  `EntityManager` in a loop, and associations loaded one by one on entities that such a query returned.
 
 Finding 6 is in PetClinic as its authors ship it. While Thymeleaf draws the pet form, it asks the
 formatter about each option of the pet type list, and the formatter runs the query every time.
 
 Each N+1 is also logged once while the application runs, as soon as three calls have shown it.
+
+### Let it try the fixes
+
+Since 0.4.0. An N+1 fix is easy to suggest and easy to get wrong. Add one more property:
+
+```properties
+fetchwise.prove=true
+```
+
+When a request runs N+1 queries, fetchwise sends that same request to your application again, as it is and then
+with each fix switched on, and compares. This is from Spring PetClinic, from the list of owners:
+
+```
+GET /owners?page, replayed: 7 queries as it is
+    best  3 queries    spring.jpa.properties.hibernate.default_batch_fetch_size=16 (same response)
+    no    2 queries    @EntityGraph(attributePaths = "pets") on OwnerRepository.findByLastNameStartingWith (returns the same content in a different order)
+```
+
+The entity graph runs fewer queries, but the owners come back in another order. No count of queries shows that. A fix
+is turned down when it changes the response, saves nothing, or loads over 25% more entities. When
+the unchanged request gives other numbers the second time, fetchwise says that nothing is proven.
+
+**Are the replayed numbers right?** I restarted both benchmark applications without fetchwise, once unchanged and once
+with the batch size really set, and sent the same requests. On Conduit all 16 query counts were the same as in the replay. On
+PetClinic 8 of 9 were. The ninth is a page that PetClinic caches, and there fetchwise reports that nothing is proven
+([both lists](bench/results/proofs)). Entity graphs are checked in the tests: a switched-on graph runs the same
+SQL as the annotation.
+
+**It can catch a fix that loses data.** For a page of Conduit's articles, fetchwise itself used to suggest an entity graph for
+`contents.tags`. With Hibernate 7.4.15 that query returned 7 articles where 20 were asked for, because the limit counted joined rows. The
+replay turned it down, and the report no longer suggests it.
+
+I read the documentation of eight other tools that find N+1 queries in Hibernate applications in December 2026. Some suggest a fix. I found
+none that tries it and measures the result.
+
+What to know before you turn it on:
+
+- **Use it where you develop, not in production.** A request with an N+1 is sent several more times, usually five to ten, for at most three
+  requests per endpoint.
+- **Only `GET` requests that answered 200 are replayed**, and never one that wrote through Hibernate. A write through
+  Hibernate during a replay is refused.
+- **Other side effects do happen again**: writes with `JdbcTemplate`, e-mails, calls to other services. If your `GET` requests
+  do such things, leave this off.
+- The replay goes over plain HTTP to the same address and port, with the headers of the original request, so a signed-in
+  page stays signed in. fetchwise doesn't log the headers or the values in the URL. Servers that use HTTPS themselves are left out.
+- A loop with a different value each time needs a different query, which fetchwise can't switch on. It says so.
+- It counts queries and entities. It does not measure time.
 
 ### See it while the application runs
 
@@ -72,7 +123,8 @@ setting really made, the same pages also ran 15.*
 
 Every line is a query. Wide towers ran many queries in all, tall ones many per request. "Try the best
 fix" picks the change that saves the most, and its towers fall before you change any code. One change often
-helps several pages, and the page counts that. Play a request to follow its queries one by one, now and with the fix.
+helps several pages, and the page counts that. With `fetchwise.prove=true` the page also shows what the replays
+measured. Play a request to follow its queries one by one, now and with the fix.
 
 Fixing an N+1 means a restart, and a restart empties the report. The page remembers the last run in your
 browser and shows what became of each finding: no extra queries in so many requests, or not used yet, so an endpoint
@@ -408,6 +460,11 @@ Adding the report made no difference that these runs could show. Alternating the
 it, twice each, gave medians of 214 and 237 µs before and 216 and 216 µs after on PetClinic, and 385 and
 424 µs before and 316 and 505 µs after on Conduit. Two runs each, this far apart, can't rule out a small cost.
 
+Finding loops without a repository, new in 0.4.0, costs more, because it looks at the call stack once for each
+different statement of a request. Alternating the version before and after it, twice each, gave medians of 519 and 496 µs
+before and 1230 and 1258 µs after on PetClinic, and 725 and 701 µs before and 1523 and 1363 µs after on Conduit (500 warm-up and 1000
+measured requests, H2). Only `OBSERVE` mode pays this.
+
 Timing each step inside a real run showed that most of it is building the call context: finding
 the calling frames and reading the request. Two changes brought PetClinic's median down in a short
 500-request run (measured before session-end labelling was counted, so not comparable with the
@@ -436,6 +493,12 @@ the context per handler method is the obvious next step.
   (`orm.xml` is not read). The extra statements of a call are shared out over its EAGER paths, parent first,
   so when several are loaded one by one the split between them is an estimate; their total is measured.
   The other modes never change them, because they are already loaded when the call returns.
+- SQL without a repository is recognized by its text, in `OBSERVE` mode only. Queries with an `offset` are left out,
+  because reading page by page is not a loop to fix. If a request also reads through repositories, associations loaded one by one on
+  entities that came straight from the `EntityManager` are left out, so that nothing is reported twice.
+- Each statement text is looked up once per request. If a repository ran it first, a later loop over the same text without a
+  repository is missed.
+- Queries that don't go through Hibernate, such as those of `JdbcTemplate`, are not seen.
 - Two applications measured in detail and three more briefly are evidence, not proof.
 
 ## Adding it
@@ -462,6 +525,7 @@ version. The application needs Spring Data JPA with Hibernate already; without t
 | `fetchwise.enabled` | `true` | turn the starter off entirely |
 | `fetchwise.mode` | `COUNTING_ENDPOINT` | `OFF`, `OBSERVE`, `STATIC`, `COUNTING`, `COUNTING_ENDPOINT`, `LEARNED` |
 | `fetchwise.dashboard.enabled` | `false` | serve the page at `/fetchwise/` |
+| `fetchwise.prove` | `false` | in `OBSERVE` mode, replay requests with N+1 queries to try the fixes |
 | `fetchwise.exploration` | `0.05` | share of calls that hold back one owner to check that a prefetch is still needed |
 | `fetchwise.confidence` | `1.0` | standard errors subtracted from the use rate before deciding |
 | `fetchwise.min-observations` | `3` | labels needed before a path can be prefetched, or an N+1 logged in `OBSERVE` |

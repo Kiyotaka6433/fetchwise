@@ -4,6 +4,7 @@ import java.lang.StackWalker.StackFrame;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -101,14 +102,16 @@ public final class ContextResolver {
     }
 
     /**
-     * Who made the framework do what it is doing right now.
+     * Who made the framework do what it is doing right now: up to three application frames, innermost first.
+     * Reading line numbers is slow, so that is left to {@link #caller(List)}.
      *
      * @param handled   a class that takes care of its own calls
      * @param framework is given the frames between here and the application, innermost first
-     * @return null if {@code handled} comes before any application code
+     * @param wanted    asked at the first application frame, because the next one can be far down the stack
+     * @return null if {@code handled} comes before any application code, or if it is not wanted
      */
-    public Caller callerUnless(Class<?> handled, Consumer<StackFrame> framework) {
-        List<StackFrame> frames = walker.walk(stack -> {
+    public List<StackFrame> callersUnless(Class<?> handled, Consumer<StackFrame> framework, BooleanSupplier wanted) {
+        return walker.walk(stack -> {
             List<StackFrame> found = new ArrayList<>();
             // The innermost frames are fetchwise's own: it is being told about the statement.
             var all = stack.limit(MAX_FRAMES).dropWhile(f -> isOwn(f.getClassName())).iterator();
@@ -118,6 +121,9 @@ public final class ContextResolver {
                     break;
                 }
                 if (isApplication(frame.getClassName())) {
+                    if (found.isEmpty() && !wanted.getAsBoolean()) {
+                        return null;
+                    }
                     found.add(frame);
                 } else if (found.isEmpty()) {
                     if (frame.getClassName().equals(handled.getName())) {
@@ -128,7 +134,11 @@ public final class ContextResolver {
             }
             return found;
         });
-        return frames == null ? null : caller(frames.stream());
+    }
+
+    /** The current request, with these frames as its caller. */
+    public Caller caller(List<StackFrame> frames) {
+        return caller(frames.stream());
     }
 
     private static Caller caller(Stream<StackFrame> stack) {
@@ -181,12 +191,11 @@ public final class ContextResolver {
     }
 
     boolean isApplication(String className) {
-        if (className.contains("$$") || className.contains("$Proxy")) {
-            return false;
-        }
-        if (isOwn(className)) {
-            return false;
-        }
+        return hasApplicationPrefix(className) && !className.contains("$$") && !className.contains("$Proxy")
+                && !isOwn(className);
+    }
+
+    private boolean hasApplicationPrefix(String className) {
         if (applicationPrefixes.length > 0) {
             for (String prefix : applicationPrefixes) {
                 if (className.startsWith(prefix)) {
